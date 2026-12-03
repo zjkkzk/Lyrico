@@ -44,7 +44,9 @@ android {
     namespace = "com.lonx.lyrico"
     ndkVersion = "29.0.14206865"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     splits {
@@ -67,6 +69,17 @@ android {
             cmake {
                 cppFlags += ""
             }
+        }
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "zh-rCN", "zh-rTW", "zh-rHK")
+    }
+
+    packaging {
+        resources {
+            // OpenCC supplies its own trie; nlp-common's general word-frequency dictionary is unused.
+            excludes += "nlp/word_freq_dict.txt"
         }
     }
 
@@ -141,13 +154,12 @@ ksp {
 }
 dependencies {
     testImplementation(libs.junit)
-    androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     testImplementation(libs.robolectric)
-    testImplementation("androidx.work:work-testing:${libs.versions.work.get()}")
+    testImplementation(libs.androidx.work.testing)
     implementation(libs.salt.ui)
-    implementation(libs.haze.blur)
-    implementation(libs.haze.glass)
+    implementation(libs.miuix.blur)
+    implementation(libs.miuix.glass)
     // Project Modules
     implementation(project(":lyrico-audiotag"))
 

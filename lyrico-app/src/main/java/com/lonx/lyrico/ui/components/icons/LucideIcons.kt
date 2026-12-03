@@ -35,6 +35,24 @@ internal object LucideIcons {
         )
     }
 
+    // Official Lucide SVGs; same license as the existing icons.
+    // https://github.com/lucide-icons/lucide/blob/main/icons/key-round.svg
+    val KeyRound: ImageVector by lazy {
+        lucideIcon("key-round",
+            "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z",
+            "M17 7.5a.5.5 0 1 1-1 0a.5.5 0 0 1 1 0",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/pipette.svg
+    val Pipette: ImageVector by lazy {
+        lucideIcon("pipette",
+            "m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12",
+            "m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z",
+            "m2 22 .414-.414",
+        )
+    }
+
     // Lucide icons/crown.svg; same license as the existing icons.
     // https://github.com/lucide-icons/lucide/blob/main/icons/crown.svg
     val Crown: ImageVector by lazy {

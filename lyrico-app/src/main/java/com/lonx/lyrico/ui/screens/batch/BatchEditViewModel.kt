@@ -7,20 +7,21 @@ import androidx.lifecycle.viewModelScope
 import com.lonx.audiotag.model.CustomTagField
 import com.lonx.audiotag.model.frontCoverOrFallback
 import com.lonx.lyrico.R
-import com.lonx.lyrico.ui.SharedSelectionManager
-import com.lonx.lyrico.data.metadata.MetadataFieldTarget
-import com.lonx.lyrico.data.editfield.CustomTagKey
-import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
-import com.lonx.lyrico.data.editfield.EditFieldDefinition
-import com.lonx.lyrico.data.editfield.EditFieldScene
+import com.lonx.lyrico.data.batch.BatchTaskRepository
 import com.lonx.lyrico.data.batch.BatchTaskStatus
 import com.lonx.lyrico.data.batch.BatchTaskType
 import com.lonx.lyrico.data.db.entity.SongEntity
 import com.lonx.lyrico.data.db.entity.getUri
-import com.lonx.lyrico.data.batch.BatchTaskRepository
+import com.lonx.lyrico.data.editfield.CustomTagKey
+import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
+import com.lonx.lyrico.data.editfield.EditFieldDefinition
+import com.lonx.lyrico.data.editfield.EditFieldRegistry
+import com.lonx.lyrico.data.editfield.EditFieldScene
+import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.song.library.SongLibraryRepository
 import com.lonx.lyrico.data.song.search.SongSearchRepository
 import com.lonx.lyrico.data.song.tag.AudioTagRepository
+import com.lonx.lyrico.ui.SharedSelectionManager
 import com.lonx.lyrico.ui.UiMessage
 import com.lonx.lyrico.worker.BatchTaskScheduler
 import com.lonx.lyrico.worker.processor.EditTagsTaskConfig
@@ -30,13 +31,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+
 
 /**
  * 可批量编辑的标签字段枚举
@@ -258,11 +260,11 @@ class BatchEditViewModel(
         }
     }
 
-    fun addCustomFieldAndShow(key: String, value: String) {
+    fun addCustomFieldAndShow(key: String, value: String, name: String) {
         val normalizedKey = normalizeCustomTagKey(key) ?: return
 
         viewModelScope.launch {
-            editFieldConfigRepository.addCustomTag(normalizedKey)
+            editFieldConfigRepository.addCustomTag(normalizedKey, name)
         }
 
         setCustomFieldValue(normalizedKey, value)
@@ -383,7 +385,10 @@ class BatchEditViewModel(
     }
 
     fun buildEditPreviews(visibleFieldCodes: Set<String>): List<BatchEditPreview> {
-        val edits = BatchEditChanges(_uiState.value, visibleFieldCodes)
+        val customTagNames = visibleFields.value.filter { it.custom }.associate {
+            requireNotNull(EditFieldRegistry.customTagKeyOf(it.code)) to it.customTagTitle
+        }
+        val edits = BatchEditChanges(_uiState.value, visibleFieldCodes, customTagNames)
         if (selectedSongs.isEmpty()) return emptyList()
         return selectedSongs.mapNotNull { song ->
             val changes = edits.previewChanges(song, customTagPreviewValues[song.uri].orEmpty())
