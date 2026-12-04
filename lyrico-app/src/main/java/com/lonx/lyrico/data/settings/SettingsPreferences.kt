@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lonx.lyrico.data.lyrics.LyricsLineTrack
 import com.lonx.lyrico.data.lyrics.normalizedLyricsLineOrder
@@ -16,7 +17,6 @@ internal object SettingsPreferenceKeys {
     val RENAME_FORMAT = stringPreferencesKey("rename_format")
     val REMOVE_EMPTY_LINES = booleanPreferencesKey("remove_empty_lines")
     val LYRICS_TAG_LINE_KEYWORDS = stringPreferencesKey("lyrics_tag_line_keywords")
-    val LIMIT_LYRICS_INPUT_LINES = booleanPreferencesKey("limit_lyrics_input_lines")
     val LYRIC_FORMAT = stringPreferencesKey("lyric_display_mode")
     val LAST_SCAN_TIME = longPreferencesKey("last_scan_time")
     val SORT_BY = stringPreferencesKey("sort_by")
@@ -38,6 +38,7 @@ internal object SettingsPreferenceKeys {
     val ENABLED_SEARCH_SOURCES = stringPreferencesKey("enabled_search_sources")
     val SEARCH_PAGE_SIZE = intPreferencesKey("search_page_size")
     val SEARCH_SOURCE_TAB_STYLE = stringPreferencesKey("search_source_tab_style")
+    val UNCHECKED_SEARCH_RESULT_FIELDS = stringSetPreferencesKey("unchecked_search_result_fields")
     val SHOW_ALL_SEARCH_RESULT_FIELDS = booleanPreferencesKey("show_all_search_result_fields")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val UI_ENGINE = stringPreferencesKey("ui_engine")

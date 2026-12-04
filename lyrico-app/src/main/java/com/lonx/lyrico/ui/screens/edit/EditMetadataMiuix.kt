@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -31,16 +30,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lonx.lyrico.R
 import com.lonx.lyrico.ui.components.bar.MiuixTopAppBar
 import com.lonx.lyrico.ui.components.bar.MiuixTopBarIconButton
 import com.lonx.lyrico.ui.components.bar.rememberPageScrollBehavior
+import com.lonx.lyrico.ui.components.fab.GlassFabBackdrop
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.scaffold.PageScaffold
 import com.lonx.lyrico.ui.components.scaffold.pageScroll
-import com.lonx.lyrico.ui.components.scaffold.scaffoldTopHorizontalPadding
+import com.lonx.lyrico.ui.components.scaffold.scaffoldContentPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -53,6 +54,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun EditMetadataPageMiuix(
     title: String,
     uiState: EditMetadataUiState,
+    fabBottomPadding: Dp,
     onBack: () -> Unit,
     onSave: () -> Unit,
     snackbarHost: @Composable () -> Unit,
@@ -70,47 +72,51 @@ internal fun EditMetadataPageMiuix(
     }
     val topBarListState = rememberLazyListState()
     val topAppBarScrollBehavior = rememberPageScrollBehavior { topBarListState.canScrollBackward }
-    Box(Modifier.fillMaxSize()) {
-        PageScaffold(
-            title = title,
-            onBack = onBack,
-            snackbarHost = snackbarHost,
-            miuixTopBar = {
-                MiuixTopAppBar(
-                    title = title,
-                    color = Color.Transparent,
-                    defaultWindowInsetsPadding = false,
-                    navigationIcon = {
-                        MiuixTopBarIconButton(onClick = onBack) {
-                            Icon(imageVector = LucideIcons.ArrowLeft, contentDescription = null)
-                        }
-                    },
-                    actions = {
-                        MiuixTopBarIconButton(onClick = onSave, enabled = !uiState.isSaving) {
-                            if (uiState.isSaving) CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            else Icon(imageVector = LucideIcons.Check, contentDescription = null)
-                        }
-                    },
-                    scrollBehavior = topAppBarScrollBehavior,
-                )
-            },
-        ) { paddingValues ->
-            LazyColumn(
-                state = topBarListState,
-                modifier = Modifier.imePadding().pageScroll(topAppBarScrollBehavior),
-                contentPadding = scaffoldTopHorizontalPadding(paddingValues),
-            ) {
-                fields {
-                    ReplayGainHeaderMiuix(
-                        uiState, uiState.replayGainCalculateProgress,
-                        onCalculateReplayGain, onCancelReplayGain,
+    GlassFabBackdrop(
+        background = {
+            PageScaffold(
+                title = title,
+                onBack = onBack,
+                snackbarHost = snackbarHost,
+                miuixTopBar = {
+                    MiuixTopAppBar(
+                        title = title,
+                        color = Color.Transparent,
+                        defaultWindowInsetsPadding = false,
+                        navigationIcon = {
+                            MiuixTopBarIconButton(onClick = onBack) {
+                                Icon(imageVector = LucideIcons.ArrowLeft, contentDescription = null)
+                            }
+                        },
+                        actions = {
+                            MiuixTopBarIconButton(onClick = onSave, enabled = !uiState.isSaving) {
+                                if (uiState.isSaving) CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                else Icon(imageVector = LucideIcons.Check, contentDescription = null)
+                            }
+                        },
+                        scrollBehavior = topAppBarScrollBehavior,
                     )
+                },
+            ) { paddingValues ->
+                LazyColumn(
+                    state = topBarListState,
+                    modifier = Modifier.imePadding().pageScroll(topAppBarScrollBehavior),
+                    contentPadding = scaffoldContentPadding(paddingValues, bottomExtra = fabBottomPadding),
+                ) {
+                    fields {
+                        ReplayGainHeaderMiuix(
+                            uiState, uiState.replayGainCalculateProgress,
+                            onCalculateReplayGain, onCancelReplayGain,
+                        )
+                    }
                 }
             }
-        }
-        searchFab()
-        fab()
-    }
+        },
+        overlay = {
+            searchFab()
+            fab()
+        },
+    )
 }
 
 @Composable
@@ -152,28 +158,6 @@ private fun ReplayGainHeaderMiuix(
                 )
             }
         }
-}
-
-@Composable
-internal fun LyricsOptionsActionMiuix(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-    ) {
-        Box(
-            modifier = Modifier.clip(CircleShape).background(MiuixTheme.colorScheme.primary)
-                .clickable { onClick() }.padding(horizontal = 10.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.action_lyrics_options),
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onPrimary,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
 }
 
 @Composable

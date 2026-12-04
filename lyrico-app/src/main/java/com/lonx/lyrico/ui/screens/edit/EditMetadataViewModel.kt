@@ -127,11 +127,6 @@ class EditMetadataViewModel(
 ) : ViewModel() {
 
     private val TAG = "EditMetadataVM"
-    val limitLyricsInputLines = settingsRepository.limitLyricsInputLines.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        SettingsDefaults.LIMIT_LYRICS_INPUT_LINES
-    )
     private val lyricRenderConfig = settingsRepository.lyricRenderConfigFlow.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -182,6 +177,13 @@ class EditMetadataViewModel(
     private var metadataReadJob: Job? = null
 
     /** 单曲编辑页按配置排序后的可见字段。 */
+    val collapsedFields = editFieldConfigRepository.configFlow.map { it.collapsedFields }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun setFieldExpanded(code: String, expanded: Boolean) {
+        viewModelScope.launch { editFieldConfigRepository.setExpanded(code, expanded) }
+    }
+
     val visibleFields: StateFlow<List<EditFieldDefinition>> =
         editFieldConfigRepository.configFlow
             .map { config ->
@@ -277,6 +279,10 @@ class EditMetadataViewModel(
         }
     }
 
+    fun removeCustomTag(key: String) {
+        viewModelScope.launch { editFieldConfigRepository.removeCustomTag(key) }
+    }
+
     fun removeCustomFieldValue(key: String) {
         val normalizedKey = normalizeCustomTagKey(key) ?: return
 
@@ -327,11 +333,6 @@ class EditMetadataViewModel(
         _currentShiftOffset.value = 0L
     }
 
-    fun setLimitLyricsInputLines( limit: Boolean ) {
-        viewModelScope.launch {
-            settingsRepository.saveLimitLyricsInputLines(limit)
-        }
-    }
     /**
      * 应用绝对偏移量（相对于快照）
      */

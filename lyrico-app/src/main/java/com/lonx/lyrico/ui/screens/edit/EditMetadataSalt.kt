@@ -23,12 +23,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.R
 import com.lonx.lyrico.ui.components.button.PillButton
 import com.lonx.lyrico.ui.components.button.PillButtonDefaults
 import com.lonx.lyrico.ui.components.button.PillButtonSize
 import com.lonx.lyrico.ui.components.button.SaltIconButton
+import com.lonx.lyrico.ui.components.fab.GlassFabBackdrop
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.scaffold.PageScaffold
 import com.lonx.lyrico.ui.components.scaffold.scaffoldContentPadding
@@ -39,6 +41,7 @@ import com.moriafly.salt.ui.Text
 internal fun EditMetadataPageSalt(
     title: String,
     uiState: EditMetadataUiState,
+    fabBottomPadding: Dp,
     onBack: () -> Unit,
     onSave: () -> Unit,
     snackbarHost: @Composable () -> Unit,
@@ -54,32 +57,36 @@ internal fun EditMetadataPageSalt(
         }
         return
     }
-    Box(Modifier.fillMaxSize()) {
-        PageScaffold(
-            title = title,
-            onBack = onBack,
-            actions = {
-                if (uiState.isSaving) androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp), color = SaltTheme.colors.highlight,
-                ) else SaltIconButton(LucideIcons.Check, stringResource(R.string.confirm), onSave)
-            },
-            snackbarHost = snackbarHost,
-        ) { paddingValues ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = scaffoldContentPadding(paddingValues, bottomExtra = 132.dp),
-            ) {
-                fields {
-                    ReplayGainHeaderSalt(
-                        uiState, uiState.replayGainCalculateProgress,
-                        onCalculateReplayGain, onCancelReplayGain,
-                    )
+    GlassFabBackdrop(
+        background = {
+            PageScaffold(
+                title = title,
+                onBack = onBack,
+                actions = {
+                    if (uiState.isSaving) androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp), color = SaltTheme.colors.highlight,
+                    ) else SaltIconButton(LucideIcons.Check, stringResource(R.string.confirm), onSave)
+                },
+                snackbarHost = snackbarHost,
+            ) { paddingValues ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = scaffoldContentPadding(paddingValues, bottomExtra = fabBottomPadding),
+                ) {
+                    fields {
+                        ReplayGainHeaderSalt(
+                            uiState, uiState.replayGainCalculateProgress,
+                            onCalculateReplayGain, onCancelReplayGain,
+                        )
+                    }
                 }
             }
-        }
-        searchFab()
-        fab()
-    }
+        },
+        overlay = {
+            searchFab()
+            fab()
+        },
+    )
 }
 
 @Composable
@@ -111,17 +118,6 @@ private fun ReplayGainHeaderSalt(
             style = PillButtonDefaults.style(PillButtonSize.Small),
         )
     }
-}
-
-@Composable
-internal fun LyricsOptionsActionSalt(onClick: () -> Unit) {
-    SaltIconButton(
-        LucideIcons.EllipsisVertical,
-        stringResource(R.string.action_lyrics_options),
-        onClick,
-        size = 32.dp,
-        iconSize = 20.dp,
-    )
 }
 
 @Composable

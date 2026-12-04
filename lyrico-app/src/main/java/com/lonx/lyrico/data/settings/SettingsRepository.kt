@@ -1,5 +1,6 @@
 package com.lonx.lyrico.data.settings
 
+import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.batch.BatchMatchConfig
 import com.lonx.lyrico.data.rename.CharacterMappingConfig
 import com.lonx.lyrico.data.text.ConversionMode
@@ -55,6 +56,8 @@ interface SettingsRepository {
     val enabledSearchSources: Flow<Set<String>>
     val searchPageSize: Flow<Int>
     val searchSourceTabStyle: Flow<SearchSourceTabStyle>
+    val uncheckedSearchResultFields: Flow<Set<MetadataFieldTarget>>
+    suspend fun saveUncheckedSearchResultFields(fields: Set<MetadataFieldTarget>)
     val showAllSearchResultFields: Flow<Boolean>
     val uiEngine: Flow<UiEngine>
     suspend fun saveUiEngine(engine: UiEngine)
@@ -65,7 +68,6 @@ interface SettingsRepository {
     val onlyTranslationIfAvailable: Flow<Boolean>
     val removeEmptyLines: Flow<Boolean>
     val lyricsTagLineKeywords: Flow<List<String>>
-    val limitLyricsInputLines: Flow<Boolean>
     val logRetentionOption: Flow<LogRetentionOption>
 
     val lyricRenderConfigFlow: Flow<LyricsRenderConfig>
@@ -107,7 +109,6 @@ interface SettingsRepository {
     suspend fun saveOnlyTranslationIfAvailable(enabled: Boolean)
     suspend fun saveRemoveEmptyLines(enabled: Boolean)
     suspend fun saveLyricsTagLineKeywords(keywords: List<String>)
-    suspend fun saveLimitLyricsInputLines(enabled: Boolean)
     suspend fun saveLogRetentionOption(option: LogRetentionOption)
     suspend fun getLyricRenderConfig(): LyricsRenderConfig
     suspend fun exportSettings(): String

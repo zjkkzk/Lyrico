@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.lonx.audiotag.model.AudioPicture
@@ -40,6 +41,7 @@ import com.lonx.audiotag.model.AudioTagData
 import com.lonx.audiotag.model.artistPictureTypes
 import com.lonx.audiotag.model.type
 import com.lonx.lyrico.ExternalAudioEditHost
+import com.lonx.lyrico.ui.components.dialog.YesNoDialog
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.artwork.ArtistPosterReader
 import com.lonx.lyrico.data.artwork.CoverRequest
@@ -61,8 +63,11 @@ import com.lonx.lyrico.ui.components.cover.rememberArtistPosterSource
 import com.lonx.lyrico.ui.components.editor.CustomTagInputDialog
 import com.lonx.lyrico.ui.components.editor.rememberEditorTextFieldState
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenu
+import com.lonx.lyrico.ui.components.fab.ExpandableFabMenuPosition
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenuStyle
+import com.lonx.lyrico.ui.components.fab.FabIconColors
 import com.lonx.lyrico.ui.components.fab.FabMenuItem
+import com.lonx.lyrico.ui.components.fab.edgePadding
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.lyrics.LyricsProcessingSheet
 import com.lonx.lyrico.ui.components.poster.ArtistPosterMenu
@@ -85,7 +90,6 @@ import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.SnackbarResult
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @OptIn(
@@ -117,9 +121,12 @@ fun EditMetadataScreen(
     val uiState by viewModel.uiState.collectAsState()
     // 字段顺序与显隐来自「编辑字段」配置；字段块按该配置的顺序渲染。
     val visibleFields by viewModel.visibleFields.collectAsState()
-    val limitLyricsInputLines by viewModel.limitLyricsInputLines.collectAsState()
+    val collapsedFields by viewModel.collapsedFields.collectAsState()
+    var pendingDeleteCustomTag by remember { mutableStateOf<String?>(null) }
     val originalTagData = uiState.originalTagData
     val editingTagData = uiState.editingTagData
+    val fieldUndo = remember(songFileUri) { EditMetadataUndoState() }
+    LaunchedEffect(uiState) { fieldUndo.discardChangedFields() }
     // 内嵌海报之外，还可以按「文件名 = 艺术家名」去外置艺术家海报文件夹里找
     val artistPosterSource = rememberArtistPosterSource()
     /**
@@ -198,48 +205,37 @@ fun EditMetadataScreen(
 
     val clipboardManager = LocalClipboard.current
 
-    /** 弹一条带「撤销」的提示；用户点撤销时执行 [restoreChange]。 */
-    fun showUndoSnackbar(message: String, restoreChange: () -> Unit) {
-        scope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = context.getString(R.string.action_cancel_undo),
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                restoreChange()
-            }
-        }
-    }
-
-    fun showCancelUndoSnackbar(fieldLabel: String, restoreChange: () -> Unit) {
-        showUndoSnackbar(context.getString(R.string.msg_field_reverted, fieldLabel), restoreChange)
-    }
-
-    fun showPictureUndoSnackbar(message: String, artist: Boolean, restoreChange: () -> Unit) {
+    fun recordPictureUndo(artist: Boolean, restoreChange: () -> Unit) {
         val ticket = pictureEditor.songTicket()
         val afterChange = viewModel.uiState.value
         fun ownedPictures(state: EditMetadataUiState) = state.editingTagData?.pictures.orEmpty().filter {
             if (artist) it.type in artistPictureTypes else it.type == AudioPictureType.FrontCover
         }
         val expected = ownedPictures(afterChange)
-        showUndoSnackbar(message) {
-            val current = viewModel.uiState.value
-            if (pictureEditor.isCurrent(ticket) && ownedPictures(current) == expected &&
-                (artist || current.coverUri == afterChange.coverUri)) restoreChange()
-        }
+        fieldUndo.record(
+            key = if (artist) "artist_pictures" else "picture",
+            isCurrent = {
+                val current = viewModel.uiState.value
+                pictureEditor.isCurrent(ticket) && ownedPictures(current) == expected &&
+                    (artist || current.coverUri == afterChange.coverUri)
+            },
+            restore = restoreChange,
+        )
     }
 
     fun <T> revertField(
-        fieldLabel: String,
+        fieldCode: String,
         currentValue: T,
         originalValue: T,
+        valueOf: (AudioTagData?) -> T,
         applyValue: AudioTagData.(T) -> AudioTagData
     ) {
         viewModel.updateTag { applyValue(originalValue) }
-        showCancelUndoSnackbar(fieldLabel) {
-            viewModel.updateTag { applyValue(currentValue) }
-        }
+        fieldUndo.record(
+            key = fieldCode,
+            isCurrent = { valueOf(viewModel.uiState.value.editingTagData) == originalValue },
+            restore = { viewModel.updateTag { applyValue(currentValue) } },
+        )
     }
 
     fun revertSimpleTextField(
@@ -249,9 +245,10 @@ fun EditMetadataScreen(
         edited: AudioTagData?,
     ) {
         revertField(
-            fieldLabel = context.getString(definition.titleRes),
+            fieldCode = definition.code,
             currentValue = edited?.let(field.valueOf),
             originalValue = original?.let(field.valueOf),
+            valueOf = { it?.let(field.valueOf) },
         ) { value -> field.write(this, value) }
     }
 
@@ -265,6 +262,7 @@ fun EditMetadataScreen(
                 editLabel = stringResource(R.string.edit_cover),
                 source = uiState.coverUri,
                 isModified = uiState.coverUri != uiState.originalCover,
+                onCancelUndoClick = fieldUndo.restoreAction("picture"),
                 onClick = { showCoverOptionsSheet = true },
                 onRevertClick = {
                     val previousCoverUri = uiState.coverUri
@@ -272,10 +270,7 @@ fun EditMetadataScreen(
                     val previousPictures = editingTagData?.pictures.orEmpty()
                     val previousPicUrl = editingTagData?.picUrl
                     pictureEditor.revertCover()
-                    showPictureUndoSnackbar(
-                        context.getString(R.string.msg_field_reverted, context.getString(R.string.label_cover)),
-                        artist = false
-                    ) {
+                    recordPictureUndo(artist = false) {
                         pictureEditor.restoreCoverSnapshot(
                             coverUri = previousCoverUri,
                             picture = previousPicture,
@@ -304,6 +299,7 @@ fun EditMetadataScreen(
                         isModified = entry?.let {
                             isArtistPictureModified(it.picture, originalArtistPictures)
                         } ?: !page.showExternalPoster,
+                        onCancelUndoClick = fieldUndo.restoreAction("artist_pictures"),
                         isUnmatched = entry?.isUnmatched == true,
                         sourceLabel = if (entry != null) {
                             stringResource(R.string.label_image_source_embedded)
@@ -316,10 +312,7 @@ fun EditMetadataScreen(
                         onRevertClick = {
                             val previousPictures = editingTagData?.pictures.orEmpty()
                             pictureEditor.revertArtistImages()
-                            showPictureUndoSnackbar(
-                                context.getString(R.string.msg_field_reverted, context.getString(R.string.label_artist_image)),
-                                artist = true
-                            ) {
+                            recordPictureUndo(artist = true) {
                                 pictureEditor.restoreArtistImageSnapshot(previousPictures)
                             }
                         }
@@ -788,7 +781,17 @@ fun EditMetadataScreen(
     }
 
     val fieldBlocks = remember(visibleFields) { visibleFields.toEditFieldBlocks() }
+    YesNoDialog(
+        show = pendingDeleteCustomTag != null,
+        title = stringResource(R.string.custom_tag_delete_title),
+        summary = stringResource(R.string.custom_tag_delete_message, pendingDeleteCustomTag.orEmpty()),
+        confirmText = stringResource(R.string.common_delete),
+        onDismissRequest = { pendingDeleteCustomTag = null },
+        onConfirm = { pendingDeleteCustomTag?.let(viewModel::removeCustomTag); pendingDeleteCustomTag = null },
+    )
+
     val fieldsState = EditMetadataFieldsState(
+        collapsedFields = collapsedFields,
         uiState = uiState,
         editingTagData = editingTagData,
         originalTagData = originalTagData,
@@ -799,38 +802,51 @@ fun EditMetadataScreen(
         discNumberState = discNumberState,
         picturePages = picturePages,
         coverPagerState = coverPagerState,
-        limitLyricsInputLines = limitLyricsInputLines,
+        fieldUndo = fieldUndo,
     )
     val fieldsActions = EditMetadataFieldsActions(
         onCustomValueChange = viewModel::updateCustomFieldValue,
-        onCustomRemove = viewModel::removeCustomFieldValue,
-        onCustomRevert = { key, previousField, label ->
+        onFieldExpandedChange = viewModel::setFieldExpanded,
+        onCustomRemove = { pendingDeleteCustomTag = it },
+        onCustomRevert = { key, previousField, fieldCode ->
             viewModel.revertCustomField(key)
-            showCancelUndoSnackbar(label) {
-                if (previousField != null) viewModel.updateCustomFieldValue(key, previousField.value)
-                else viewModel.removeCustomFieldValue(key)
-            }
+            val expected = viewModel.uiState.value.editingTagData?.customFields.orEmpty()
+                .firstOrNull { it.key.equals(key, ignoreCase = true) }
+            fieldUndo.record(
+                key = fieldCode,
+                isCurrent = {
+                    viewModel.uiState.value.editingTagData?.customFields.orEmpty()
+                        .firstOrNull { it.key.equals(key, ignoreCase = true) } == expected
+                },
+                restore = {
+                    if (previousField != null) viewModel.updateCustomFieldValue(key, previousField.value)
+                    else viewModel.removeCustomFieldValue(key)
+                },
+            )
         },
         onRatingChange = { value -> viewModel.updateTag { copy(rating = value) } },
         onLyricsRevert = {
             revertField(
-                fieldLabel = context.getString(R.string.label_lyrics),
+                fieldCode = "lyrics",
                 currentValue = editingTagData?.lyrics ?: "",
                 originalValue = originalTagData?.lyrics ?: "",
+                valueOf = { it?.lyrics ?: "" },
             ) { copy(lyrics = it) }
         },
         onTrackRevert = {
             revertField(
-                fieldLabel = context.getString(R.string.label_track_number),
+                fieldCode = "track_number",
                 currentValue = editingTagData?.trackNumber ?: "",
                 originalValue = originalTagData?.trackNumber ?: "",
+                valueOf = { it?.trackNumber ?: "" },
             ) { copy(trackNumber = it) }
         },
         onDiscRevert = {
             revertField(
-                fieldLabel = context.getString(R.string.label_disc_number),
+                fieldCode = "disc_number",
                 currentValue = editingTagData?.discNumber,
                 originalValue = originalTagData?.discNumber,
+                valueOf = { it?.discNumber },
             ) { copy(discNumber = it) }
         },
         onSimpleRevert = { definition, field ->
@@ -853,18 +869,26 @@ fun EditMetadataScreen(
         count
     }
     val snackbarHost: @Composable () -> Unit = { SnackbarHost(snackbarHostState) }
-    val searchFab: @Composable BoxScope.() -> Unit = {
+    val fabStyle = ExpandableFabMenuStyle.default()
+    val actionsFabBottomOffset = 48.dp
+    val searchFabBottomOffset = actionsFabBottomOffset + fabStyle.mainFabSize + 12.dp
     val searchMenuItemCount = remember(mainSearchSources, lyricsSearchSources, coverSearchSources) {
         listOf(mainSearchSources, lyricsSearchSources, coverSearchSources).count { it.isNotEmpty() }
     }
+    // Keep FAB clearance stable across IME changes so the list's scroll range does not jump.
+    // System insets are added by each page scaffold.
+    val highestFabOffset = if (searchMenuItemCount > 0) searchFabBottomOffset else actionsFabBottomOffset
+    val fabBottomPadding = highestFabOffset +
+        ExpandableFabMenuPosition.BottomEnd.edgePadding.calculateBottomPadding() + fabStyle.mainFabSize + 16.dp
+    val searchFab: @Composable BoxScope.() -> Unit = {
     if (searchMenuItemCount > 0) {
         ExpandableFabMenu(
-            modifier = Modifier.padding(bottom = 116.dp),
+            modifier = Modifier.padding(bottom = searchFabBottomOffset),
             visible = isFloatingToolbarVisible,
             expanded = isSearchFabMenuExpanded,
             enabled = true,
             itemCount = searchMenuItemCount,
-            style = ExpandableFabMenuStyle.default().copy(mainIcon = LucideIcons.Search),
+            style = fabStyle.copy(mainIcon = LucideIcons.Search),
             onExpandedChange = { expanded ->
                 if (expanded) isFabMenuExpanded = false
                 isSearchFabMenuExpanded = expanded
@@ -874,6 +898,7 @@ fun EditMetadataScreen(
                 FabMenuItem(
                     label = stringResource(R.string.action_main_search),
                     icon = LucideIcons.Search,
+                    iconTint = FabIconColors.indigo,
                     onClick = {
                         isSearchFabMenuExpanded = false
                         val keyword = if (!editingTagData?.title.isNullOrEmpty()) {
@@ -890,6 +915,7 @@ fun EditMetadataScreen(
                 FabMenuItem(
                     label = stringResource(R.string.action_search_lyrics),
                     icon = LucideIcons.Captions,
+                    iconTint = FabIconColors.cyan,
                     onClick = {
                         isSearchFabMenuExpanded = false
                         navigator.navigate(
@@ -907,6 +933,7 @@ fun EditMetadataScreen(
                 FabMenuItem(
                     label = stringResource(R.string.action_search_cover),
                     icon = LucideIcons.ImageSearch,
+                    iconTint = FabIconColors.emerald,
                     onClick = {
                         isSearchFabMenuExpanded = false
                         val keyword = if (!editingTagData?.title.isNullOrEmpty()) {
@@ -926,7 +953,8 @@ fun EditMetadataScreen(
     val fab: @Composable BoxScope.() -> Unit = {
     ExpandableFabMenu(
         modifier = Modifier
-            .padding(bottom = 48.dp),
+            .padding(bottom = actionsFabBottomOffset),
+        style = fabStyle,
         visible = isFloatingToolbarVisible,
         expanded = isFabMenuExpanded,
         enabled = true,
@@ -939,6 +967,7 @@ fun EditMetadataScreen(
         FabMenuItem(
             label = stringResource(R.string.action_add_custom_tag),
             icon = LucideIcons.Plus,
+            iconTint = FabIconColors.blue,
             onClick = {
                 isFabMenuExpanded = false
                 showAddCustomTagDialog = true
@@ -949,6 +978,7 @@ fun EditMetadataScreen(
             FabMenuItem(
                 label = stringResource(R.string.action_lyrics_options),
                 icon = LucideIcons.Captions,
+                iconTint = FabIconColors.violet,
                 onClick = {
                     isFabMenuExpanded = false
                     showLyricsActionBottomSheet = true
@@ -960,6 +990,7 @@ fun EditMetadataScreen(
             FabMenuItem(
                 label = stringResource(R.string.label_cover_options),
                 icon = LucideIcons.Image,
+                iconTint = FabIconColors.emerald,
                 onClick = {
                     isFabMenuExpanded = false
                     showCoverOptionsSheet = true
@@ -968,6 +999,7 @@ fun EditMetadataScreen(
             FabMenuItem(
                 label = stringResource(R.string.label_artist_image_options),
                 icon = LucideIcons.Users,
+                iconTint = FabIconColors.rose,
                 onClick = {
                     isFabMenuExpanded = false
                     // 通用入口沿用当前海报位；在封面页时由用户选择目标。
@@ -979,6 +1011,7 @@ fun EditMetadataScreen(
         FabMenuItem(
             label = stringResource(R.string.menu_play_music),
             icon = LucideIcons.Play,
+            iconTint = FabIconColors.amber,
             onClick = {
                 isFabMenuExpanded = false
                 viewModel.play(context)
@@ -988,6 +1021,7 @@ fun EditMetadataScreen(
         FabMenuItem(
             label = stringResource(R.string.edit_field_settings_title),
             icon = LucideIcons.Settings,
+            iconTint = FabIconColors.cyan,
             onClick = {
                 isFabMenuExpanded = false
                 navigator.navigate(EditFieldSettingsDestination())
@@ -998,6 +1032,7 @@ fun EditMetadataScreen(
     EditMetadataPage(
         uiState = uiState,
         title = title,
+        fabBottomPadding = fabBottomPadding,
         onBack = onBack,
         onSave = viewModel::saveMetadata,
         snackbarHost = snackbarHost,
@@ -1059,8 +1094,6 @@ fun EditMetadataScreen(
             showLyricsActionBottomSheet = false
             showPlainLyricsSheet = true
         },
-        limitLyricsInputLines = limitLyricsInputLines,
-        onLimitLyricsInputLinesChange = { viewModel.setLimitLyricsInputLines(it) }
     )
     // 歌词文本预览
     var plainLyricsShowRomanization by remember { mutableStateOf(true) }
@@ -1143,9 +1176,7 @@ fun EditMetadataScreen(
         } else {
             pictureEditor.reassignArtistImages(target, artistName)
         }
-        showPictureUndoSnackbar(
-            context.getString(R.string.msg_artist_image_reassigned, artistName), artist = true
-        ) {
+        recordPictureUndo(artist = true) {
             pictureEditor.restoreArtistImageSnapshot(previousPictures)
         }
     }
@@ -1190,7 +1221,7 @@ fun EditMetadataScreen(
             }
         },
     )
-    com.lonx.lyrico.ui.components.dialog.YesNoDialog(
+    YesNoDialog(
         show = pendingPosterFileDelete != null,
         title = stringResource(R.string.dialog_delete_file_title),
         summary = stringResource(R.string.dialog_delete_file_content, pendingPosterFileDelete?.name.orEmpty()),
@@ -1266,6 +1297,7 @@ private fun rememberPosterMessage(snackbarHostState: SnackbarHostState): (String
 private fun EditMetadataPage(
     uiState: EditMetadataUiState,
     title: String = "",
+    fabBottomPadding: Dp = 0.dp,
     onBack: () -> Unit = {},
     onSave: () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
@@ -1277,11 +1309,11 @@ private fun EditMetadataPage(
 ) {
     when (LocalUiEngine.current) {
         UiEngine.SALT -> EditMetadataPageSalt(
-            title, uiState, onBack, onSave, snackbarHost, fields,
+            title, uiState, fabBottomPadding, onBack, onSave, snackbarHost, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
         UiEngine.MIUIX -> EditMetadataPageMiuix(
-            title, uiState, onBack, onSave, snackbarHost, fields,
+            title, uiState, fabBottomPadding, onBack, onSave, snackbarHost, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
     }

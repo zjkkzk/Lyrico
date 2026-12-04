@@ -1,7 +1,6 @@
 package com.lonx.lyrico.ui.screens.edit
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.input.TextFieldState
@@ -15,12 +14,14 @@ import com.lonx.lyrico.data.editfield.EditFieldBlock
 import com.lonx.lyrico.data.editfield.EditFieldDefinition
 import com.lonx.lyrico.data.editfield.EditFieldKind
 import com.lonx.lyrico.data.editfield.EditFieldRegistry
-import com.lonx.lyrico.data.settings.UiEngine
-import com.lonx.lyrico.ui.theme.LocalUiEngine
+import com.lonx.lyrico.ui.components.editor.EditorIconAction
+import com.lonx.lyrico.ui.components.editor.TagEditorFieldDefaults
+import com.lonx.lyrico.ui.components.icons.LucideIcons
 
 
 internal class EditMetadataFieldsState(
     val uiState: EditMetadataUiState,
+    val collapsedFields: Set<String>,
     val editingTagData: AudioTagData?,
     val originalTagData: AudioTagData?,
     val fieldBlocks: List<EditFieldBlock>,
@@ -30,10 +31,11 @@ internal class EditMetadataFieldsState(
     val discNumberState: TextFieldState,
     val picturePages: List<PicturePagerItem>,
     val coverPagerState: PagerState,
-    val limitLyricsInputLines: Boolean,
+    val fieldUndo: EditMetadataUndoState,
 )
 
 internal class EditMetadataFieldsActions(
+    val onFieldExpandedChange: (String, Boolean) -> Unit,
     val onCustomValueChange: (String, String) -> Unit,
     val onCustomRemove: (String) -> Unit,
     val onCustomRevert: (String, CustomTagField?, String) -> Unit,
@@ -82,11 +84,14 @@ private fun EditMetadataFieldBlock(
                 .firstOrNull { it.key.equals(key, ignoreCase = true) }?.copy(key = key)
             CustomMetadataFieldEditor(
                 field = field,
+                expanded = definition.code !in state.collapsedFields,
+                onExpandedChange = { actions.onFieldExpandedChange(definition.code, it) },
                 label = definition.customTagTitle,
                 isModified = originalField?.let { field != it } ?: field.value.isNotEmpty(),
                 onValueChange = { newValue -> actions.onCustomValueChange(key, newValue) },
                 onRemove = { actions.onCustomRemove(key) },
-                onRevert = { actions.onCustomRevert(key, previousField, definition.customTagTitle) },
+                onRevert = { actions.onCustomRevert(key, previousField, definition.code) },
+                onCancelUndo = state.fieldUndo.restoreAction(definition.code),
             )
         }
         block.kind == EditFieldKind.Cover -> CoverSection(
@@ -102,37 +107,51 @@ private fun EditMetadataFieldBlock(
             onRatingChange = actions.onRatingChange,
         )
         definition.code == "lyrics" -> MetadataInputField(
+            expanded = definition.code !in state.collapsedFields,
+            onExpandedChange = { actions.onFieldExpandedChange(definition.code, it) },
             label = stringResource(R.string.label_lyrics),
             state = state.lyricsState,
+            textStyle = TagEditorFieldDefaults.compactTextStyle(),
             isModified = !editingTagData?.lyrics.isEqualIgnoringBlank(originalTagData?.lyrics),
             onRevert = actions.onLyricsRevert,
+            onCancelUndo = state.fieldUndo.restoreAction(definition.code),
             actionButtons = {
-                if (LocalUiEngine.current == UiEngine.SALT) LyricsOptionsActionSalt(actions.onShowLyricsOptions)
-                else LyricsOptionsActionMiuix(actions.onShowLyricsOptions)
+                EditorIconAction(
+                    LucideIcons.EllipsisVertical,
+                    stringResource(R.string.action_lyrics_options),
+                    actions.onShowLyricsOptions,
+                )
             },
-            isMultiline = true,
-            limitMultilineLines = state.limitLyricsInputLines,
         )
         definition.code == "track_number" -> MetadataInputField(
+            expanded = definition.code !in state.collapsedFields,
+            onExpandedChange = { actions.onFieldExpandedChange(definition.code, it) },
             label = stringResource(R.string.label_track_number),
             state = state.trackNumberState,
             isModified = !editingTagData?.trackNumber.isEqualIgnoringBlank(originalTagData?.trackNumber),
             onRevert = actions.onTrackRevert,
+            onCancelUndo = state.fieldUndo.restoreAction(definition.code),
         )
         definition.code == "disc_number" -> MetadataInputField(
+            expanded = definition.code !in state.collapsedFields,
+            onExpandedChange = { actions.onFieldExpandedChange(definition.code, it) },
             label = stringResource(R.string.label_disc_number),
             state = state.discNumberState,
             isModified = editingTagData?.discNumber != originalTagData?.discNumber,
             onRevert = actions.onDiscRevert,
+            onCancelUndo = state.fieldUndo.restoreAction(definition.code),
         )
         definition.simpleTextInput -> block.fields.forEach { textDefinition ->
             val field = state.simpleTextFields.getValue(textDefinition.code)
             MetadataInputField(
+                expanded = textDefinition.code !in state.collapsedFields,
+                onExpandedChange = { actions.onFieldExpandedChange(textDefinition.code, it) },
                 label = stringResource(textDefinition.titleRes),
                 state = field.state,
                 isModified = !editedValue(editingTagData, field)
                     .isEqualIgnoringBlank(editedValue(originalTagData, field)),
                 onRevert = { actions.onSimpleRevert(textDefinition, field) },
+                onCancelUndo = state.fieldUndo.restoreAction(textDefinition.code),
             )
         }
     }

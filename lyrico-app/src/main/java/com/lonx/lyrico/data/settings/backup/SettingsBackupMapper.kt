@@ -95,6 +95,7 @@ internal class SettingsBackupMapper(private val json: Json) {
                 ?: SettingsDefaults.SEARCH_PAGE_SIZE,
             searchSourceTabStyle = prefs[SettingsPreferenceKeys.SEARCH_SOURCE_TAB_STYLE]
                 ?: SettingsDefaults.SEARCH_SOURCE_TAB_STYLE.name,
+            uncheckedSearchResultFields = prefs[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS].orEmpty(),
             showAllSearchResultFields = prefs[SettingsPreferenceKeys.SHOW_ALL_SEARCH_RESULT_FIELDS]
                 ?: SettingsDefaults.SHOW_ALL_SEARCH_RESULT_FIELDS,
 
@@ -109,8 +110,6 @@ internal class SettingsBackupMapper(private val json: Json) {
             onlyTranslationIfAvailable = prefs[SettingsPreferenceKeys.ONLY_TRANSLATION_IF_AVAILABLE]
                 ?: SettingsDefaults.ONLY_TRANSLATION_IF_AVAILABLE,
 
-            limitLyricsInputLines = prefs[SettingsPreferenceKeys.LIMIT_LYRICS_INPUT_LINES]
-                ?: SettingsDefaults.LIMIT_LYRICS_INPUT_LINES,
             characterMappingConfig = characterMapping,
             metadataFieldWriteRules = metadataFieldWriteRules,
             sourceSettings = json.decodeSourceSettingsStore(prefs[SettingsPreferenceKeys.SOURCE_SETTINGS]),
@@ -185,6 +184,9 @@ internal class SettingsBackupMapper(private val json: Json) {
                 .getOrNull()
                 ?.let { prefs[SettingsPreferenceKeys.SEARCH_SOURCE_TAB_STYLE] = it.name }
         }
+        backup.uncheckedSearchResultFields?.let {
+            prefs[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS] = it
+        }
         backup.showAllSearchResultFields?.let {
             prefs[SettingsPreferenceKeys.SHOW_ALL_SEARCH_RESULT_FIELDS] = it
         }
@@ -197,9 +199,6 @@ internal class SettingsBackupMapper(private val json: Json) {
         backup.keyThemeColor?.let { prefs[SettingsPreferenceKeys.KEY_THEME_COLOR] = it }
         backup.onlyTranslationIfAvailable?.let {
             prefs[SettingsPreferenceKeys.ONLY_TRANSLATION_IF_AVAILABLE] = it
-        }
-        backup.limitLyricsInputLines?.let {
-            prefs[SettingsPreferenceKeys.LIMIT_LYRICS_INPUT_LINES] = it
         }
         backup.characterMappingConfig?.let { config ->
             prefs[SettingsPreferenceKeys.CHARACTER_MAPPING_CONFIG] = json.encodeToString(config)
