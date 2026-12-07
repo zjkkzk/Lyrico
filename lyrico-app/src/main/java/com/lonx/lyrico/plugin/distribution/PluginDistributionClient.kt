@@ -1,24 +1,24 @@
 package com.lonx.lyrico.plugin.distribution
 
+import com.lonx.lyrico.data.network.applyNetworkSettings
+import com.lonx.lyrico.data.settings.NetworkSettings
 import com.lonx.lyrico.plugin.requirePluginUrl
-
-import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /** Host-owned requests never inherit plugin request headers or cookies. */
 class PluginDistributionClient(private val client: OkHttpClient = defaultClient()) {
     companion object {
-        private fun defaultClient() = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+        internal fun defaultClient(settings: NetworkSettings = NetworkSettings()) = OkHttpClient.Builder()
+            .applyNetworkSettings(settings)
             .callTimeout(120, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain ->
                 try { requirePluginUrl(chain.request().url.toString()) }

@@ -2,8 +2,6 @@ package com.lonx.lyrico.plugin.source
 
 import android.util.Log
 import com.lonx.lyrico.data.db.entity.SourcePluginEntity
-import com.lonx.lyrico.data.db.entity.capabilities
-import com.lonx.lyrico.data.db.entity.displayName
 import com.lonx.lyrico.data.log.AppLogLevel
 import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.data.log.AppLogType
@@ -19,16 +17,16 @@ import com.lonx.lyrico.data.song.search.SearchSource
 import com.lonx.lyrico.data.song.search.SongSearchResult
 import com.lonx.lyrico.plugin.runtime.PluginJsRuntime
 import com.lonx.lyrico.plugin.runtime.QuickJsRuntime
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import kotlin.coroutines.AbstractCoroutineContextElement
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 
 
 class ScriptSearchSource(
@@ -46,7 +44,8 @@ class ScriptSearchSource(
     private val json: Json = defaultJson,
     private val runtimeFactory: () -> PluginJsRuntime = { QuickJsRuntime() },
     private val localizedManifest: (() -> PluginManifest)? = null,
-    private var customName: String? = null
+    private var customName: String? = null,
+    private val moduleRoot: String? = null
 ) : SearchSource, AutoCloseable {
     override val id: String = manifest.id
     override val name: String
@@ -297,7 +296,11 @@ class ScriptSearchSource(
                 continuation.resumeWith(runCatching {
                     if (!scriptInitialized) {
                         try {
-                            instance.eval(script, manifest.entry)
+                            if (moduleRoot != null) {
+                                instance.loadModule(moduleRoot, manifest.entry)
+                            } else {
+                                instance.eval(script, manifest.entry)
+                            }
                             scriptInitialized = true
                         } catch (error: Throwable) {
                             // An interrupted initializer may have left partial globals behind.
@@ -306,7 +309,16 @@ class ScriptSearchSource(
                             throw error
                         }
                     }
-                    instance.call(function, request)
+                    try {
+                        instance.call(function, request)
+                    } catch (error: Throwable) {
+                        if (!instance.isReusable) {
+                            runtimeInstance = null
+                            scriptInitialized = false
+                            instance.close()
+                        }
+                        throw error
+                    }
                 })
             }
         }

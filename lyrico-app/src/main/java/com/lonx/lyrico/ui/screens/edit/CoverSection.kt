@@ -17,10 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +30,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -49,6 +45,7 @@ import com.lonx.audiotag.model.AudioPicture
 import com.lonx.audiotag.model.type
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.artwork.ArtistPosterReader
+import com.lonx.lyrico.data.artwork.ArtworkDimensionsReader
 import com.lonx.lyrico.data.artwork.CoverRequest
 import com.lonx.lyrico.data.artwork.CoverSourceType
 import com.lonx.lyrico.data.artwork.getCoverSourceType
@@ -58,12 +55,11 @@ import com.lonx.lyrico.ui.components.image.ImageViewerItem
 import com.lonx.lyrico.ui.components.image.resolveForPreview
 import com.lonx.lyrico.ui.theme.LocalUiEngine
 import com.lonx.lyrico.ui.theme.LyricoColors
-import com.moriafly.salt.ui.Text as SaltText
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Text
+import com.moriafly.salt.ui.Text as SaltText
 
 
 private val ArtistImageUnmatchedBadgeColor = Color(0xFFB45309).copy(alpha = 0.9f)
@@ -105,6 +101,7 @@ internal fun CoverSection(
 ) {
     val context = LocalContext.current
     val posterReader: ArtistPosterReader = koinInject()
+    val dimensionsReader: ArtworkDimensionsReader = koinInject()
     val picturePages = pages
     val pagerScope = rememberCoroutineScope()
     val currentPage = pagerState.currentPage.coerceIn(0, picturePages.lastIndex)
@@ -139,9 +136,7 @@ internal fun CoverSection(
                                 return@withContext bitmap.width to bitmap.height
                             }
                             CoverSourceType.NETWORK_URL -> {
-                                URL(currentImageSource.toString().trim()).openStream().use { stream ->
-                                    BitmapFactory.decodeStream(stream, null, options)
-                                }
+                                return@withContext dimensionsReader.read(currentImageSource.toString().trim())
                             }
                             CoverSourceType.CONTENT_OR_FILE_URI, CoverSourceType.URI -> {
                                 val uri = when (currentImageSource) {

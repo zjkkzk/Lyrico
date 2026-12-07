@@ -21,7 +21,6 @@ import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.plugin.SourceRuntimeConfig
 import com.lonx.lyrico.data.rename.CharacterMappingConfig
 import com.lonx.lyrico.data.rename.CharacterMappingDefaults
-import com.lonx.lyrico.data.settings.ArtistSplitConfig
 import com.lonx.lyrico.data.settings.backup.SettingsBackup
 import com.lonx.lyrico.data.settings.backup.SettingsBackupMapper
 import com.lonx.lyrico.data.song.library.AlbumSortBy
@@ -34,7 +33,6 @@ import com.lonx.lyrico.data.song.library.SortOrder
 import com.lonx.lyrico.data.song.search.SearchConfig
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import com.lonx.lyrico.data.text.ConversionMode
-import kotlin.collections.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -94,6 +92,18 @@ object SettingsDefaults {
 }
 
 class SettingsRepositoryImpl(private val context: Context) : SettingsRepository {
+    override val networkSettings: Flow<NetworkSettings>
+        get() = context.settingsDataStore.data.map { preferences ->
+            jsonFormatter.readNetworkSettings(preferences)
+        }
+
+    override suspend fun updateNetworkSettings(transform: (NetworkSettings) -> NetworkSettings) {
+        context.settingsDataStore.edit { preferences ->
+            val settings = transform(jsonFormatter.readNetworkSettings(preferences)).normalized()
+            preferences[SettingsPreferenceKeys.NETWORK_SETTINGS] = jsonFormatter.encodeToString(settings)
+        }
+    }
+
     private val proActivatedKey = booleanPreferencesKey("pro_activated")
     override val proActivated: Flow<Boolean> = context.settingsDataStore.data.map {
         it[proActivatedKey] ?: false

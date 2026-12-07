@@ -17,6 +17,7 @@ import com.lonx.lyrico.data.lyrics.LyricsProcessingOptions
 import com.lonx.lyrico.data.lyrics.LyricsRenderConfig
 import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.settings.ArtistSeparator
+import com.lonx.lyrico.data.settings.NetworkSettings
 import com.lonx.lyrico.data.settings.ReplayGainPeakMode
 import com.lonx.lyrico.data.settings.ReplayGainSettings
 import com.lonx.lyrico.data.settings.SettingsRepository
@@ -30,6 +31,7 @@ import com.lonx.lyrico.platform.player.AudioPlayerApps
 import com.lonx.lyrico.platform.storage.AllFilesAccess
 import com.lonx.lyrico.platform.storage.DownloadsFileWriter
 import com.lonx.lyrico.ui.UiMessage
+import com.lonx.lyrico.ui.update.UpdatePromptCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +47,8 @@ import kotlinx.coroutines.withContext
 
 
 data class SettingsUiState(
+    val networkSettings: NetworkSettings = NetworkSettings(),
+    val checkUpdateEnabled: Boolean = true,
     val isInitialized: Boolean = false,
     val defaultPlayerComponent: String? = null,
     val defaultPlayerLabel: String? = null,
@@ -89,7 +93,13 @@ class SettingsViewModel(
     private val appLogRepository: AppLogRepository,
     private val applicationContext: Context,
     private val cacheManager: CacheManager,
+    private val updatePromptCoordinator: UpdatePromptCoordinator,
 ) : ViewModel() {
+    val updateState = updatePromptCoordinator.state
+    val updateEffect = updatePromptCoordinator.effect
+
+    fun checkUpdate() = updatePromptCoordinator.checkForUpdate()
+
     private val _allFilesAccessGranted = MutableStateFlow(AllFilesAccess.isGranted())
     val allFilesAccessGranted: StateFlow<Boolean> = _allFilesAccessGranted.asStateFlow()
 
@@ -107,7 +117,11 @@ class SettingsViewModel(
         }
     }
 
-    private val _categorizedCacheSize = MutableStateFlow<Map<CacheCategory, Long>>(emptyMap())
+    private val categorizedCacheSize = cacheManager.categorizedCacheSize
+    private var cacheRefreshJob: kotlinx.coroutines.Job? = null
+    private var cachePageJob: kotlinx.coroutines.Job? = null
+    private val _cacheBusy = MutableStateFlow(false)
+    val cacheBusy = _cacheBusy.asStateFlow()
     private val defaultPlayerRefresh = MutableStateFlow(0L)
     private data class DefaultPlayerState(val component: String?, val label: String?)
     private val defaultPlayerState = combine(
@@ -186,7 +200,7 @@ class SettingsViewModel(
 
     private val baseUiState = combine(
         settingsBaseState,
-        _categorizedCacheSize,
+        categorizedCacheSize,
         settingsRepository.lyricIndexEnabled,
         defaultPlayerState,
         settingsRepository.artistPosterFolder,
@@ -224,10 +238,19 @@ class SettingsViewModel(
         )
     }
 
-    val uiState: StateFlow<SettingsUiState> = baseUiState.stateIn(
+    val uiState: StateFlow<SettingsUiState> = combine(
+        baseUiState,
+        settingsRepository.networkSettings,
+        settingsRepository.checkUpdateEnabled,
+    ) { state, network, checkUpdates ->
+        state.copy(networkSettings = network, checkUpdateEnabled = checkUpdates)
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SettingsUiState()
+        initialValue = SettingsUiState(
+            categorizedCacheSize = categorizedCacheSize.value,
+            totalCacheSize = categorizedCacheSize.value.values.sum(),
+        )
     )
     private val _events = MutableSharedFlow<SettingsEvent>()
     val events = _events.asSharedFlow()
@@ -236,22 +259,47 @@ class SettingsViewModel(
             settingsRepository.saveLyricDisplayMode(mode)
         }
     }
-    fun refreshCache() {
-        viewModelScope.launch {
+    fun prepareCache(onReady: () -> Unit) {
+        if (cachePageJob?.isActive == true) return
+        cachePageJob = viewModelScope.launch {
             try {
-                _categorizedCacheSize.value = cacheManager.getCategorizedCacheSize()
+                if (categorizedCacheSize.value.isEmpty()) {
+                    cacheRefreshJob?.join()
+                    if (categorizedCacheSize.value.isEmpty()) cacheManager.getCategorizedCacheSize()
+                }
+                onReady()
             } catch (error: Exception) {
                 reportCacheFailure(error)
             }
         }
     }
-    fun clearCache() {
-        viewModelScope.launch {
+
+    fun refreshCache() {
+        if (_cacheBusy.value || cacheRefreshJob?.isActive == true) return
+        cacheRefreshJob = viewModelScope.launch {
             try {
-                cacheManager.clearAllCache()
-                _categorizedCacheSize.value = cacheManager.getCategorizedCacheSize()
+                cacheManager.getCategorizedCacheSize()
             } catch (error: Exception) {
                 reportCacheFailure(error)
+            }
+        }
+    }
+    fun clearCache(categories: Set<CacheCategory>) {
+        val selected = categories.toSet()
+        if (_cacheBusy.value || selected.isEmpty()) return
+        _cacheBusy.value = true
+        viewModelScope.launch {
+            try {
+                cacheManager.clearCache(selected)
+                _events.emit(SettingsEvent.ShowToast(UiMessage.StringResource(R.string.storage_cache_cleared)))
+            } catch (error: Exception) {
+                // A partially completed cleanup must not leave the chart showing the old sizes.
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    runCatching { cacheManager.getCategorizedCacheSize() }
+                }
+                reportCacheFailure(error)
+            } finally {
+                _cacheBusy.value = false
             }
         }
     }
@@ -401,6 +449,34 @@ class SettingsViewModel(
     fun setShowAllSearchResultFields(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.saveShowAllSearchResultFields(enabled)
+        }
+    }
+
+    fun updateNetworkSettings(transform: (NetworkSettings) -> NetworkSettings) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.updateNetworkSettings(transform)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _events.emit(SettingsEvent.ShowToast(
+                    UiMessage.StringResource(R.string.unknown_error, error.message.orEmpty())
+                ))
+            }
+        }
+    }
+
+    fun setCheckUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.saveCheckUpdateEnabled(enabled)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _events.emit(SettingsEvent.ShowToast(
+                    UiMessage.StringResource(R.string.unknown_error, error.message.orEmpty())
+                ))
+            }
         }
     }
 

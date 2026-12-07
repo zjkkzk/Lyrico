@@ -5,23 +5,24 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.lonx.audiotag.model.frontCoverOrFallback
-import com.lonx.lyrico.data.lyrics.LyricsFileNames
-import com.lonx.lyrico.data.export.ExportDestination
+import com.lonx.lyrico.data.artwork.CoverSourceType
+import com.lonx.lyrico.data.artwork.getCoverSourceType
 import com.lonx.lyrico.data.batch.BatchTaskType
 import com.lonx.lyrico.data.db.entity.BatchTaskEntity
 import com.lonx.lyrico.data.db.entity.BatchTaskItemEntity
+import com.lonx.lyrico.data.export.ExportDestination
+import com.lonx.lyrico.data.lyrics.LyricsFileNames
+import com.lonx.lyrico.data.network.readNetworkStream
 import com.lonx.lyrico.data.song.tag.AudioTagReadOptions
 import com.lonx.lyrico.data.song.tag.AudioTagRepository
-import com.lonx.lyrico.data.artwork.CoverSourceType
 import com.lonx.lyrico.platform.storage.SafSiblingFileWriter
-import com.lonx.lyrico.data.artwork.getCoverSourceType
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import java.io.FileInputStream
 import java.io.OutputStream
-import java.net.URL
 
 @Serializable
 data class BatchExportTaskConfig(
@@ -32,7 +33,8 @@ data class BatchExportTaskConfig(
 
 class BatchExportProcessor(
     private val context: Context,
-    private val audioTagRepository: AudioTagRepository
+    private val audioTagRepository: AudioTagRepository,
+    private val okHttpClient: OkHttpClient,
 ) : BatchTaskProcessor {
 
     private val audioDirectoryWriteMutex = Mutex()
@@ -183,7 +185,7 @@ class BatchExportProcessor(
             CoverSourceType.BYTE_ARRAY -> outputStream.write(coverSource as ByteArray)
 
             CoverSourceType.NETWORK_URL -> {
-                URL(coverSource.toString().trim()).openStream().use { inputStream ->
+                okHttpClient.readNetworkStream(coverSource.toString()) { inputStream ->
                     inputStream.copyTo(outputStream)
                 }
             }

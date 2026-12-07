@@ -1,19 +1,20 @@
 package com.lonx.lyrico.data.settings.backup
 
-import com.lonx.lyrico.data.editfield.EditFieldConfigJson
-import com.lonx.lyrico.data.settings.ArtistSplitConfig
 import com.lonx.lyrico.data.batch.BatchMatchConfig
-import com.lonx.lyrico.data.rename.CharacterMappingConfig
+import com.lonx.lyrico.data.editfield.EditFieldConfigJson
 import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.plugin.SourceSettingsStore
+import com.lonx.lyrico.data.rename.CharacterMappingConfig
+import com.lonx.lyrico.data.settings.ArtistSplitConfig
+import com.lonx.lyrico.data.settings.NetworkSettings
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 
 @Serializable
 @OptIn(ExperimentalSerializationApi::class)
 internal data class SettingsBackup(
+    @SerialName("network_settings") val networkSettings: NetworkSettings? = null,
     @SerialName("remove_empty_lines") val removeEmptyLines: Boolean? = null,
     @SerialName("lyrics_tag_line_keywords") val lyricsTagLineKeywords: List<String>? = null,
     @SerialName("lyric_format") val lyricFormat: String? = null,

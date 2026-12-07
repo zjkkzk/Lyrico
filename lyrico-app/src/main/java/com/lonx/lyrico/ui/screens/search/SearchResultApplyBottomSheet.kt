@@ -1,68 +1,31 @@
 package com.lonx.lyrico.ui.screens.search
 
 import android.content.ClipData
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator as MaterialCircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.metadata.StandardPluginField
 import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.data.song.search.SongSearchResult
-import com.lonx.lyrico.ui.components.button.PillButton
-import com.lonx.lyrico.ui.components.button.PillButtonDefaults
-import com.lonx.lyrico.ui.components.button.PillButtonSize
-import com.lonx.lyrico.ui.components.button.SaltIconButton
-import com.lonx.lyrico.ui.components.icons.LucideIcons
-import com.lonx.lyrico.ui.components.image.PreviewableImage
-import com.lonx.lyrico.ui.components.image.rememberTintedPainter
-import com.lonx.lyrico.ui.components.library.EmptyStateKind
-import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
-import com.lonx.lyrico.ui.components.lyrics.LyricsPreviewPane
 import com.lonx.lyrico.ui.components.sheet.ActionBottomSheet
-import com.lonx.lyrico.ui.components.sheet.SheetActionBar
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.lonx.lyrico.ui.theme.LyricoColors
-import com.lonx.lyrico.ui.theme.isDarkTheme
 import kotlinx.coroutines.launch
 
 
@@ -81,8 +44,9 @@ internal fun SearchResultApplyBottomSheet(
     supportsLyrics: Boolean,
     lyricsState: LyricsUiState,
     showAllFields: Boolean,
+    visibleTargets: Set<MetadataFieldTarget>,
     uncheckedTargets: Set<MetadataFieldTarget>?,
-    onSelectionChange: (available: Set<MetadataFieldTarget>, selected: Set<MetadataFieldTarget>) -> Unit,
+    onSelectionChange: (selected: Set<MetadataFieldTarget>) -> Unit,
     onLoadLyrics: (SongSearchResult) -> Unit,
     onOpenLyricsConfig: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -93,8 +57,11 @@ internal fun SearchResultApplyBottomSheet(
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val applyPagerState = rememberPagerState { if (supportsLyrics) 2 else 1 }
-    val imageSize by rememberArtworkDimensions(song?.picUrl.orEmpty(), enabled = show)
-    LaunchedEffect(song?.id, song?.pluginId, supportsLyrics) {
+    val imageSize by rememberArtworkDimensions(
+        song?.picUrl.orEmpty(), enabled = show && MetadataFieldTarget.COVER in visibleTargets
+    )
+    LaunchedEffect(show, song?.id, song?.pluginId, supportsLyrics) {
+        if (!show) return@LaunchedEffect
         val targetSong = song ?: return@LaunchedEffect
         applyPagerState.scrollToPage(0)
         if (supportsLyrics) onLoadLyrics(targetSong)
@@ -111,11 +78,12 @@ internal fun SearchResultApplyBottomSheet(
         lyricsState.error != null -> lyricsState.error.asString()?.ifBlank { lyricsLoadFailedText } ?: lyricsLoadFailedText
         else -> lyricsEmptyText
     }
-    val options = remember(song, lyricsText, lyricsState.isLoading, lyricsState.error, lyricsStatusText, imageSize, showAllFields, emptyFieldText, supportsLyrics) {
+    val options = remember(song, lyricsText, lyricsState.isLoading, lyricsState.error, lyricsStatusText, imageSize, showAllFields, emptyFieldText, supportsLyrics, visibleTargets) {
         val targetSong = song ?: return@remember emptyList()
         val fields = targetSong.normalizedFields().toMutableMap()
         lyricsText?.let { fields["lyrics"] = it }
         val fieldOptions = StandardPluginField.entries.asSequence()
+            .filter { it.target in visibleTargets }
             .filter { it.target != MetadataFieldTarget.LYRICS }
             .sortedBy { if (it.target == MetadataFieldTarget.COVER) 0 else 1 }
             .mapNotNull { field ->
@@ -139,18 +107,20 @@ internal fun SearchResultApplyBottomSheet(
     }
     val enabledTargets = options.filter { it.enabled }.map { it.target }.toSet()
     val selectedTargets = enabledTargets - uncheckedTargets.orEmpty()
-    val updateSelection: (Set<MetadataFieldTarget>) -> Unit = { onSelectionChange(enabledTargets, it) }
     val allSelected = enabledTargets.isNotEmpty() && selectedTargets.containsAll(enabledTargets)
     val dataOptions = options.filter { it.target != MetadataFieldTarget.LYRICS }
     val lyricsOption = options.firstOrNull { it.target == MetadataFieldTarget.LYRICS }
-    val toggleAll = { updateSelection(if (allSelected) emptySet() else enabledTargets) }
+    val toggleAll = { onSelectionChange(if (allSelected) emptySet() else enabledTargets) }
     val applySelection = {
-        song?.let { onApply(it, lyricsText?.takeIf { MetadataFieldTarget.LYRICS in selectedTargets }, selectedTargets) }
+        song?.let {
+            onSelectionChange(selectedTargets)
+            onApply(it, lyricsText?.takeIf { MetadataFieldTarget.LYRICS in selectedTargets }, selectedTargets)
+        }
         Unit
     }
     val applyLyricsOnly = {
         song?.let {
-            onSelectionChange(enabledTargets + MetadataFieldTarget.LYRICS, setOf(MetadataFieldTarget.LYRICS))
+            onSelectionChange(setOf(MetadataFieldTarget.LYRICS))
             if (lyricsText.isNullOrBlank()) onLoadLyrics(it) else onApply(it, lyricsText, setOf(MetadataFieldTarget.LYRICS))
         }
         Unit
@@ -194,12 +164,12 @@ internal fun SearchResultApplyBottomSheet(
                     )
                 ) { page ->
                     when (page) {
-                        0 -> if (salt) SearchResultApplyDataPageSalt(dataOptions, selectedTargets) { updateSelection(it) }
-                        else SearchResultApplyDataPageMiuix(dataOptions, selectedTargets) { updateSelection(it) }
+                        0 -> if (salt) SearchResultApplyDataPageSalt(dataOptions, selectedTargets, onSelectionChange)
+                        else SearchResultApplyDataPageMiuix(dataOptions, selectedTargets, onSelectionChange)
                         1 -> {
                             val onSelectedChange: (Boolean) -> Unit = { selected ->
                                 if (lyricsOption?.enabled == true) {
-                                    updateSelection(
+                                    onSelectionChange(
                                         if (selected) selectedTargets + MetadataFieldTarget.LYRICS
                                         else selectedTargets - MetadataFieldTarget.LYRICS
                                     )

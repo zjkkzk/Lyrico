@@ -10,29 +10,32 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
-import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
-import com.lonx.lyrico.worker.BatchTaskScheduler
-import com.lonx.lyrico.data.settings.ThemeMode
-import com.lonx.lyrico.data.log.AppLogLevel
-import com.lonx.lyrico.data.log.AppLogType
-import com.lonx.lyrico.data.log.AppLog
-import com.lonx.lyrico.data.log.AppLogRepository
-import com.lonx.lyrico.data.settings.SettingsRepository
-import com.lonx.lyrico.di.appModule
 import com.lonx.lyrico.data.artwork.coil.AudioCoverFetcher
 import com.lonx.lyrico.data.artwork.coil.AudioCoverKeyer
 import com.lonx.lyrico.data.artwork.coil.PosterFileFetcherFactory
+import com.lonx.lyrico.data.cache.CacheCategory
+import com.lonx.lyrico.data.cache.CacheDirectories
+import com.lonx.lyrico.data.cache.CacheManager
+import com.lonx.lyrico.data.log.AppLog
+import com.lonx.lyrico.data.log.AppLogRepository
+import com.lonx.lyrico.data.log.AppLogType
+import com.lonx.lyrico.data.settings.SettingsRepository
+import com.lonx.lyrico.data.settings.ThemeMode
+import com.lonx.lyrico.di.appModule
+import com.lonx.lyrico.worker.BatchTaskScheduler
 import com.moriafly.salt.ui.app.SaltApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.system.exitProcess
 
 class App : SaltApplication(), SingletonImageLoader.Factory {
@@ -49,6 +52,16 @@ class App : SaltApplication(), SingletonImageLoader.Factory {
         installCrashLogger()
         val koin = org.koin.core.context.GlobalContext.get()
         AppLog.initialize(koin.get(), koin.get())
+
+        koin.get<CoroutineScope>().launch(Dispatchers.IO) {
+            try {
+                koin.get<CacheManager>().getCategorizedCacheSize()
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to prepare cache usage", error)
+            }
+        }
 
         CoroutineScope(Dispatchers.Main.immediate).launch {
             val settingsRepository = org.koin.core.context.GlobalContext.get().get<SettingsRepository>()
@@ -117,6 +130,9 @@ class App : SaltApplication(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(context)
             .components {
+                add(OkHttpNetworkFetcherFactory(
+                    callFactory = { org.koin.core.context.GlobalContext.get().get<OkHttpClient>() }
+                ))
                 add(AudioCoverKeyer())
                 add(PosterFileFetcherFactory())
                 add(AudioCoverFetcher.Factory(
@@ -127,7 +143,7 @@ class App : SaltApplication(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .maxSizeBytes(50L * 1024 * 1024)
-                    .directory(context.cacheDir.resolve("image_cache"))
+                    .directory(CacheDirectories.directory(context.cacheDir, CacheCategory.IMAGE))
                     .build()
             }
             .crossfade(true)

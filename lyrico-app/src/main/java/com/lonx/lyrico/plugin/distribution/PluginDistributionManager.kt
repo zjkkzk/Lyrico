@@ -1,22 +1,43 @@
 package com.lonx.lyrico.plugin.distribution
 
-import com.lonx.lyrico.plugin.requirePluginUrl
-
 import android.content.Context
-import com.lonx.lyrico.data.db.entity.PluginCatalogCacheEntity
+import com.lonx.lyrico.data.cache.CacheCategory
+import com.lonx.lyrico.data.cache.CacheDirectories
 import com.lonx.lyrico.data.db.entity.SourcePluginEntity
+import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.data.log.AppLogType
 import com.lonx.lyrico.data.plugin.SourcePluginRepository
-import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.plugin.install.PluginImportSession
 import com.lonx.lyrico.plugin.install.PluginInstallCandidate
 import com.lonx.lyrico.plugin.install.SourcePluginInstaller
-import java.io.File
-import java.util.UUID
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import com.lonx.lyrico.plugin.requirePluginUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 data class PluginUpdateOption(val release: PluginRelease, val sourceUrls: List<String>, val cached: Boolean = false)
 data class PluginUpdateState(
@@ -56,7 +77,7 @@ class PluginDistributionManager(
     val client: PluginDistributionClient = catalogs.client
 ) : AutoCloseable {
     private val installRoot = File(context.filesDir, "plugins/sources")
-    private val downloads = File(context.cacheDir, "plugin_downloads")
+    private val cacheRoot = context.cacheDir
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = mutableMapOf<String, Job>()
     private val _tasks = MutableStateFlow<Map<String, PluginTransferState>>(emptyMap())
@@ -154,8 +175,7 @@ class PluginDistributionManager(
                     val candidates = mutableListOf<PluginInstallCandidate>()
                     for (release in releases) {
                         require(release.compatible) { "Plugin requires a newer or different host API: ${release.id}" }
-                        downloads.mkdirs()
-                        val zip = File(downloads, "${UUID.randomUUID()}.zip")
+                        val zip = CacheDirectories.createTemporary(cacheRoot, CacheCategory.DOWNLOAD, "plugin-", ".zip")
                         try {
                             client.download(release, zip) { progress(release.id, it) }
                             onVerifying(release.id)
@@ -166,7 +186,7 @@ class PluginDistributionManager(
                             val candidate = session.candidates.single()
                             release.verify(candidate.manifest)
                             candidates += candidate.copy(relativeRootInArchive = release.id)
-                        } finally { zip.delete() }
+                        } finally { CacheDirectories.release(zip) }
                     }
                     PluginImportSession(root, installRoot, candidates, emptyList())
                 }

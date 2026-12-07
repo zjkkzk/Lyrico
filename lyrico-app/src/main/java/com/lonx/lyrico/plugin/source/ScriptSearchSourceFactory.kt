@@ -2,16 +2,17 @@ package com.lonx.lyrico.plugin.source
 
 import com.lonx.lyrico.data.db.entity.SourcePluginEntity
 import com.lonx.lyrico.data.db.entity.displayName
-import com.lonx.lyrico.data.plugin.PluginManifest
 import com.lonx.lyrico.data.log.AppLogRepository
+import com.lonx.lyrico.data.plugin.PluginManifest
+import com.lonx.lyrico.data.plugin.PluginScriptType
+import com.lonx.lyrico.plugin.i18n.PluginLocales
+import com.lonx.lyrico.plugin.i18n.PluginStrings
 import com.lonx.lyrico.plugin.runtime.PluginJsRuntime
 import com.lonx.lyrico.plugin.runtime.QuickJsRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
-import com.lonx.lyrico.plugin.i18n.PluginStrings
-import com.lonx.lyrico.plugin.i18n.PluginLocales
 
 class ScriptSearchSourceFactory(
     private val json: Json,
@@ -27,7 +28,7 @@ class ScriptSearchSourceFactory(
             val manifest = json.decodeFromString<PluginManifest>(manifestFile.readText())
             val strings = PluginStrings.load(pluginDir, manifest)
             val entryFile = File(pluginDir, plugin.entryFile.ifBlank { manifest.entry })
-            val script = buildScript(pluginDir, entryFile, manifest)
+            val script = if (manifest.scriptType == PluginScriptType.MODULE) "" else buildScript(pluginDir, entryFile, manifest)
 
             ScriptSearchSource(
                 manifest = manifest,
@@ -44,7 +45,8 @@ class ScriptSearchSourceFactory(
                 coverSortOrder = plugin.coverSortOrder,
                 appLogRepository = appLogRepository,
                 json = json,
-                runtimeFactory = { runtimeFactory(plugin, strings) }
+                runtimeFactory = { runtimeFactory(plugin, strings) },
+                moduleRoot = if (manifest.scriptType == PluginScriptType.MODULE) pluginDir.canonicalPath else null
             )
         }
 

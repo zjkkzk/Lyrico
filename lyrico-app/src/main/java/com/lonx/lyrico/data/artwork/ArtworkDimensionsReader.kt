@@ -1,10 +1,6 @@
 package com.lonx.lyrico.data.artwork
 
 import android.graphics.BitmapFactory
-import java.io.IOException
-import java.io.InputStream
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -13,6 +9,9 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
+import java.io.InputStream
+import kotlin.coroutines.resume
 
 /** Reads image bounds without allocating the bitmap; optional metadata failures return null. */
 internal class ArtworkDimensionsReader(
@@ -26,7 +25,6 @@ internal class ArtworkDimensionsReader(
             val request = Request.Builder().url(url).build()
             suspendCancellableCoroutine { continuation ->
                 val call = calls.newCall(request)
-                call.timeout().timeout(15, TimeUnit.SECONDS)
                 continuation.invokeOnCancellation { call.cancel() }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, error: IOException) {

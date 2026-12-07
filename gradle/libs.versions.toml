@@ -1,4 +1,5 @@
 [versions]
+vico = "3.4.0"
 agp = "9.5.3"
 aboutLibraries = "15.3.0"
 coil = "3.6.3"
@@ -25,7 +26,7 @@ room = "2.8.5"
 work = "2.12.0"
 tinypinyin = "2.0.3"
 miuix = "0.9.5-rc04"
-saltUi = "3.1.0-beta02"
+saltUi = "3.1.0"
 lottie = "6.7.1"
 workTesting = "2.12.0"
 zoomable = "2.16.0"
@@ -34,6 +35,7 @@ androidxTestRunner = "1.7.0"
 robolectric = "4.18.1"
 
 [libraries]
+vico-compose = { module = "com.patrykandpatrick.vico:compose", version.ref = "vico" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "workTesting" }
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }

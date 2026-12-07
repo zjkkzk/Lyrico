@@ -9,6 +9,8 @@ import com.lonx.lyrico.data.artwork.ArtworkDimensionsReader
 import com.lonx.lyrico.data.batch.BatchTaskRepository
 import com.lonx.lyrico.data.batch.BatchTaskRepositoryImpl
 import com.lonx.lyrico.data.batch.BatchTaskType
+import com.lonx.lyrico.data.cache.CacheCategory
+import com.lonx.lyrico.data.cache.CacheDirectories
 import com.lonx.lyrico.data.cache.CacheManager
 import com.lonx.lyrico.data.contributor.GitHubContributorRepository
 import com.lonx.lyrico.data.contributor.GitHubContributorRepositoryImpl
@@ -18,8 +20,10 @@ import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
 import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.data.log.AppLogRepositoryImpl
 import com.lonx.lyrico.data.network.NetworkLoggingInterceptor
+import com.lonx.lyrico.data.network.applyNetworkSettings
 import com.lonx.lyrico.data.plugin.SourcePluginRepository
 import com.lonx.lyrico.data.plugin.SourcePluginRepositoryImpl
+import com.lonx.lyrico.data.settings.NetworkSettings
 import com.lonx.lyrico.data.settings.SettingsRepository
 import com.lonx.lyrico.data.settings.SettingsRepositoryImpl
 import com.lonx.lyrico.data.song.file.AudioFileAccess
@@ -58,6 +62,7 @@ import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsUseCase
 import com.lonx.lyrico.platform.audio.ReplayGainScanner
 import com.lonx.lyrico.platform.player.ExternalPlayerLauncher
 import com.lonx.lyrico.plugin.distribution.PluginCatalogRepository
+import com.lonx.lyrico.plugin.distribution.PluginDistributionClient
 import com.lonx.lyrico.plugin.distribution.PluginDistributionManager
 import com.lonx.lyrico.plugin.i18n.PluginLocales
 import com.lonx.lyrico.plugin.install.SourcePluginInstaller
@@ -115,11 +120,11 @@ import com.lonx.lyrico.worker.processor.MatchLyricsProcessor
 import com.lonx.lyrico.worker.processor.MatchMetadataProcessor
 import com.lonx.lyrico.worker.processor.RenameFilesProcessor
 import com.lonx.lyrico.worker.processor.ReplayGainProcessor
-import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.ConnectionPool
@@ -127,6 +132,7 @@ import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import java.util.concurrent.TimeUnit
 
 
 val appModule = module {
@@ -140,14 +146,14 @@ val appModule = module {
         }
     }
     // OkHttpClient
+    single<NetworkSettings> { runBlocking { get<SettingsRepository>().networkSettings.first() } }
     single {
-        val cacheDir = File(androidContext().cacheDir, "http_cache")
-        val cache = Cache(cacheDir, 15 * 1024 * 1024) // 10MB 缓存
+        val cacheDir = CacheDirectories.directory(androidContext().cacheDir, CacheCategory.NETWORK)
+        val cache = Cache(cacheDir, 15 * 1024 * 1024) // 15 MiB
 
         OkHttpClient.Builder()
+            .applyNetworkSettings(get())
             .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)) // 高并发连接池
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(get<NetworkLoggingInterceptor>())
             .cache(cache)
@@ -175,14 +181,19 @@ val appModule = module {
                         okHttpClient = okHttpClient,
                         pluginId = plugin.id,
                         pluginStrings = strings,
-                        cacheRootDir = File(context.cacheDir, "plugin_cache")
+                        cacheRootDir = CacheDirectories.directory(context.cacheDir, CacheCategory.PLUGIN)
                     )
                 )
             }
         )
     }
     single { SourcePluginInstaller(repository = get(), json = get(), appLogRepository = get()) }
-    single { PluginCatalogRepository(get<LyricoDatabase>().pluginSubscriptionDao()) }
+    single {
+        PluginCatalogRepository(
+            get<LyricoDatabase>().pluginSubscriptionDao(),
+            PluginDistributionClient(PluginDistributionClient.defaultClient(settings = get())),
+        )
+    }
     single { PluginDistributionManager(androidContext(), get(), get(), get(), get()) }
     single {
         PluginSearchSourceManager(
@@ -285,7 +296,7 @@ val appModule = module {
     single { MatchCoverProcessor(get(), get(), get(), get()) }
     single { RenameFilesProcessor(get(), get(), get()) }
     single { EditTagsProcessor(get(), get(), get()) }
-    single { BatchExportProcessor(androidContext(), get()) }
+    single { BatchExportProcessor(androidContext(), get(), get()) }
     single { BatchTaskProcessorFactory(mapOf(
         BatchTaskType.CONVERT_LYRICS_FORMAT to get<LyricsFormatProcessor>(),
         BatchTaskType.SCAN_REPLAY_GAIN to get<ReplayGainProcessor>(),
@@ -298,7 +309,7 @@ val appModule = module {
         BatchTaskType.EXPORT_COVER to get<BatchExportProcessor>()
     )) }
     // ViewModels
-    viewModel { AboutViewModel(get(),get(), get()) }
+    viewModel { AboutViewModel(get(), get()) }
     viewModel { AlbumActionsViewModel(get(), get(), get(), get(), get()) }
     viewModel { SongListViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { SongSelectionViewModel(get(), get(), get(), get()) }
@@ -323,13 +334,13 @@ val appModule = module {
     viewModel { ArtistSelectionViewModel() }
     viewModel { ArtistSplitSettingsViewModel(get(), get()) }
     viewModel { AlbumLibraryViewModel(get(), get(), get()) }
-    viewModel { SettingsViewModel(get(), get(), androidContext(), get()) }
+    viewModel { SettingsViewModel(get(), get(), androidContext(), get(), get()) }
     viewModel { DiagnosticsSettingsViewModel(get(), get(), get()) }
-    viewModel { SearchViewModel(get(), get(), get(), get(), get()) }
+    viewModel { SearchViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { LyricsSearchViewModel(get(), get(), get()) }
     viewModel { CoverSearchViewModel(get(), get(), get(), get()) }
     viewModel { SearchSourceConfigViewModel(get(), get(), get()) }
-    viewModel { EditMetadataViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { EditMetadataViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { EditFieldSettingsViewModel(get(), get()) }
     viewModel { (fieldCode: String, component: Boolean) -> FieldSongsViewModel(fieldCode, component, get(), get(), get(), get(), get()) }
     viewModel { BatchMatchViewModel(get(), get(), get(), get(), get(), get()) }

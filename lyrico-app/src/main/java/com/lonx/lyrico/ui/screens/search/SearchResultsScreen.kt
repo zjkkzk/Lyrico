@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lonx.lyrico.R
+import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.data.song.search.LyricsSearchResult
 import com.lonx.lyrico.data.song.search.SongSearchResult
@@ -186,14 +186,16 @@ fun SearchResultsScreen(
     )
 
     val uncheckedResultFields by viewModel.uncheckedResultFields.collectAsStateWithLifecycle()
+    val visibleResultTargets by viewModel.visibleResultTargets.collectAsStateWithLifecycle()
     SearchResultApplyBottomSheet(
+        visibleTargets = visibleResultTargets.orEmpty(),
         uncheckedTargets = uncheckedResultFields,
         onSelectionChange = viewModel::setResultFieldSelection,
-        show = showApplyBottomSheet,
+        show = showApplyBottomSheet && visibleResultTargets != null,
         song = pendingApplySong,
         supportsLyrics = uiState.availableSources.firstOrNull {
             it.id == pendingApplySong?.pluginId
-        }?.supportsLyrics == true,
+        }?.supportsLyrics == true && visibleResultTargets?.contains(MetadataFieldTarget.LYRICS) == true,
         lyricsState = uiState.lyricsState,
         showAllFields = uiState.showAllSearchResultFields,
         onLoadLyrics = viewModel::loadLyrics,

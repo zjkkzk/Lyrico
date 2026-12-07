@@ -20,6 +20,7 @@ import com.lonx.lyrico.data.settings.decodeSourceSettingsStore
 import com.lonx.lyrico.data.settings.decodeUiAppearance
 import com.lonx.lyrico.data.settings.idsToCsv
 import com.lonx.lyrico.data.settings.normalizeLyricsTagLineKeywords
+import com.lonx.lyrico.data.settings.readNetworkSettings
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import kotlinx.serialization.json.Json
 
@@ -98,6 +99,7 @@ internal class SettingsBackupMapper(private val json: Json) {
             uncheckedSearchResultFields = prefs[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS].orEmpty(),
             showAllSearchResultFields = prefs[SettingsPreferenceKeys.SHOW_ALL_SEARCH_RESULT_FIELDS]
                 ?: SettingsDefaults.SHOW_ALL_SEARCH_RESULT_FIELDS,
+            networkSettings = json.readNetworkSettings(prefs),
 
             uiEngine = UiEngine.fromValue(prefs[SettingsPreferenceKeys.UI_ENGINE]).value,
             themeMode = prefs[SettingsPreferenceKeys.THEME_MODE]
@@ -189,6 +191,9 @@ internal class SettingsBackupMapper(private val json: Json) {
         }
         backup.showAllSearchResultFields?.let {
             prefs[SettingsPreferenceKeys.SHOW_ALL_SEARCH_RESULT_FIELDS] = it
+        }
+        backup.networkSettings?.let {
+            prefs[SettingsPreferenceKeys.NETWORK_SETTINGS] = json.encodeToString(it.normalized())
         }
         backup.uiEngine?.let { prefs[SettingsPreferenceKeys.UI_ENGINE] = UiEngine.fromValue(it).value }
         backup.themeMode?.let { prefs[SettingsPreferenceKeys.THEME_MODE] = it }
