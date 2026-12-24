@@ -23,11 +23,12 @@ import com.lonx.lyrico.data.db.entity.AlbumEntity
 import com.lonx.lyrico.data.db.entity.ArtistEntity
 import com.lonx.lyrico.data.song.search.LocalLyricSearchResult
 import com.lonx.lyrico.data.song.search.LocalSearchField
+import com.lonx.lyrico.data.song.search.LyricIndexState
 import com.lonx.lyrico.ui.components.album.AlbumListItem
 import com.lonx.lyrico.ui.components.artist.ArtistListItemContent
 import com.lonx.lyrico.ui.components.bar.BindMiuixTopBarScrollState
 import com.lonx.lyrico.ui.components.bar.PageScrollBehavior
-import com.lonx.lyrico.ui.components.library.EmptyStateKind
+import com.lonx.lyrico.ui.components.library.illustration.SearchIllustration
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
 import com.lonx.lyrico.ui.components.library.SelectableLibraryItem
 import com.lonx.lyrico.ui.components.scaffold.pageOverscrollMiuix
@@ -110,6 +111,9 @@ private fun LocalSearchResultsPage(
     BindMiuixTopBarScrollState(topAppBarScrollBehavior, active) { listState.canScrollBackward }
     val pageSongs = visibleSongsForTab(tab, uiState, searchQuery)
     val hasResults = hasResultsForTab(tab, uiState, searchQuery)
+    val showLyrics = uiState.lyricSearchEnabled && (tab == LocalSearchTab.All || tab == LocalSearchTab.Lyrics)
+    val index = uiState.lyricIndex
+    val showProgress = showLyrics && index != LyricIndexState.Idle
 
     LazyColumn(
         modifier = (if (salt) Modifier else Modifier
@@ -124,10 +128,21 @@ private fun LocalSearchResultsPage(
         ),
         overscrollEffect = if (salt) rememberOverscrollEffect() else null
     ) {
-        if (searchQuery.isNotBlank() && !hasResults) {
+        if (showProgress) {
+            item(key = "lyric-index-progress") {
+                val text = when (index) {
+                    is LyricIndexState.Indexing -> stringResource(R.string.lyric_index_progress, index.current, index.total)
+                    LyricIndexState.Paused -> stringResource(R.string.lyric_index_paused)
+                    LyricIndexState.Failed -> stringResource(R.string.lyric_index_failed)
+                    LyricIndexState.Idle -> return@item
+                }
+                SectionHeader(title = text)
+            }
+        }
+        if (searchQuery.isNotBlank() && !hasResults && !showProgress) {
             item {
                 IllustratedEmptyState(
-                    kind = EmptyStateKind.Search,
+                    illustration = { SearchIllustration(it) },
                     title = stringResource(R.string.search_empty),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -198,7 +213,7 @@ private fun LocalSearchResultsPage(
             }
         }
 
-        if (uiState.lyricSearchEnabled && (tab == LocalSearchTab.All || tab == LocalSearchTab.Lyrics)) {
+        if (showLyrics) {
             LyricsSection(
                 matches = uiState.lyricMatches,
                 query = searchQuery,

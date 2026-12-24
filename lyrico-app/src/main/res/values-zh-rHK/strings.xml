@@ -25,7 +25,6 @@
     <string name="network_custom">自訂</string>
     <string name="network_custom_seconds">自訂（%1$d 秒）</string>
     <string name="network_timeout_hint">1–120 秒</string>
-    <string name="network_restart_required">重新啟動應用程式後生效</string>
     <string name="app_language">應用程式語言</string>
     <string name="language_system">跟隨系統</string>
     <string name="search_settings">搜尋設定</string>
@@ -80,7 +79,10 @@
     <string name="theme_mode">主題模式</string>
 
     <string name="lyric_index_title">歌詞索引</string>
-    <string name="lyric_index_summary">用於本機歌詞搜尋，開啟後需重新掃描已有歌曲</string>
+    <string name="lyric_index_summary">開啟後自動在背景建立本機歌詞索引</string>
+    <string name="lyric_index_progress">正在整理歌詞 %1$d / %2$d</string>
+    <string name="lyric_index_paused">正在更新音樂庫，已暫停整理歌詞</string>
+    <string name="lyric_index_failed">歌詞索引未完成，部分結果可能缺失</string>
     <!-- 掃描 -->
     <string name="folder_manager">音訊資料夾</string>
     <string name="all_files_access_title">所有檔案存取權限</string>
@@ -187,6 +189,7 @@
     <string name="update_already_latest">已經是最新版本</string>
 
     <string name="update_api_error">API 錯誤：%1$d</string>
+    <string name="update_direct_unavailable">無法直接連線，請檢查網絡及 VPN 是否允許應用程式繞過 VPN</string>
     <string name="update_network_error">網絡錯誤，請檢查連線</string>
     <string name="update_parse_error">解析更新資訊失敗</string>
     <string name="update_timeout">檢查更新逾時</string>
@@ -233,7 +236,8 @@
     <string name="action_add_folder">新增資料夾</string>
     <string name="action_refresh_folder">重新整理資料夾</string>
     <string name="scan_progress_listing">正在掃描資料夾…</string>
-    <string name="scan_progress_reading">正在讀取標籤 %1$d / %2$d</string>
+    <string name="scan_progress_reading">正在讀取標籤</string>
+    <string name="scan_progress_read_complete">已處理 %1$d / %2$d 個檔案</string>
     <string name="scan_progress_writing">正在更新音樂庫…</string>
     <string name="scan_progress_finished">掃描完成</string>
     <string name="cd_search">搜尋</string>
@@ -502,7 +506,7 @@
     <string name="release_to_refresh">放開以重新整理</string>
     <string name="refresh">重新整理</string>
     <string name="refreshing">正在重新整理</string>
-    <string name="refresh_success">重新整理成功</string>
+    <string name="refresh_complete">重新整理完成</string>
     <string name="lyrics_empty">無歌詞</string>
     <string name="lyrics_source_empty">沒有已啟用的外掛同時支援歌曲搜尋和歌詞取得</string>
     <string name="cover_source_empty">沒有啟用任何封面來源</string>
