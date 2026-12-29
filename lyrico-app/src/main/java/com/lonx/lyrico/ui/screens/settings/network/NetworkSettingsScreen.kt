@@ -15,6 +15,7 @@ import com.lonx.lyrico.R
 import com.lonx.lyrico.data.settings.NetworkProxyMode
 import com.lonx.lyrico.data.settings.NetworkProxyType
 import com.lonx.lyrico.data.settings.parseNetworkProxyAddress
+import com.lonx.lyrico.ui.navigation.AppNavigator
 import com.lonx.lyrico.ui.screens.settings.Setting
 import com.lonx.lyrico.ui.screens.settings.SettingsCategoryPage
 import com.lonx.lyrico.ui.screens.settings.SettingsSection
@@ -23,15 +24,11 @@ import com.lonx.lyrico.ui.screens.settings.options
 import com.lonx.lyrico.ui.screens.settings.settingsViewModelWithEvents
 import com.lonx.lyrico.ui.screens.settings.timeoutPresets
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 
 private enum class NetworkInput { CONNECT_TIMEOUT, READ_TIMEOUT, PROXY_ADDRESS }
 
 @Composable
-@Destination<RootGraph>(route = "settings_network")
-fun NetworkSettingsScreen(navigator: DestinationsNavigator, target: String? = null) {
+internal fun NetworkSettingsScreen(navigator: AppNavigator, target: String? = null) {
     val viewModel = settingsViewModelWithEvents()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val network = state.networkSettings
@@ -42,6 +39,7 @@ fun NetworkSettingsScreen(navigator: DestinationsNavigator, target: String? = nu
     val connectTitle = stringResource(Setting.ConnectTimeout.title)
     val readTitle = stringResource(Setting.ReadTimeout.title)
     val addressTitle = stringResource(Setting.ProxyAddress.title)
+    val timeouts = listOf(NetworkInput.CONNECT_TIMEOUT, NetworkInput.READ_TIMEOUT)
     val timeoutLabels = Setting.ConnectTimeout.options(LocalResources.current, LocalUiEngine.current)
 
     SettingsCategoryPage(Setting.Network, target, navigator, state) {
@@ -74,7 +72,7 @@ fun NetworkSettingsScreen(navigator: DestinationsNavigator, target: String? = nu
                     )
                 }
             }
-            listOf(NetworkInput.CONNECT_TIMEOUT, NetworkInput.READ_TIMEOUT).forEach { timeout ->
+            timeouts.forEach { timeout ->
                 val connect = timeout == NetworkInput.CONNECT_TIMEOUT
                 val seconds = if (connect) network.connectTimeoutSeconds else network.readTimeoutSeconds
                 val labels = if (seconds in timeoutPresets) timeoutLabels else {
@@ -111,41 +109,38 @@ fun NetworkSettingsScreen(navigator: DestinationsNavigator, target: String? = nu
         }
     }
 
-    when (input) {
-        NetworkInput.PROXY_ADDRESS -> SettingsValueDialog(
-            title = addressTitle,
-            initialValue = network.proxyAddress,
-            hint = stringResource(R.string.network_proxy_address_hint),
-            invalidMessage = stringResource(R.string.network_proxy_address_invalid),
-            keyboardType = KeyboardType.Uri,
-            parseValue = { value -> value.takeIf { parseNetworkProxyAddress(it) != null } },
+    SettingsValueDialog(
+        show = input == NetworkInput.PROXY_ADDRESS,
+        title = addressTitle,
+        initialValue = network.proxyAddress,
+        hint = stringResource(R.string.network_proxy_address_hint),
+        invalidMessage = stringResource(R.string.network_proxy_address_invalid),
+        keyboardType = KeyboardType.Uri,
+        parseValue = { value -> value.takeIf { parseNetworkProxyAddress(it) != null } },
+        onDismiss = { input = null },
+        onSave = { address ->
+            viewModel.updateNetworkSettings {
+                it.copy(proxyAddress = address, proxyMode = NetworkProxyMode.CUSTOM)
+            }
+        },
+    )
+    timeouts.forEach { timeout ->
+        val connect = timeout == NetworkInput.CONNECT_TIMEOUT
+        val hint = stringResource(R.string.network_timeout_hint)
+        SettingsValueDialog(
+            show = input == timeout,
+            title = if (connect) connectTitle else readTitle,
+            initialValue = (if (connect) network.connectTimeoutSeconds else network.readTimeoutSeconds).toString(),
+            hint = hint,
+            invalidMessage = hint,
+            keyboardType = KeyboardType.Number,
+            parseValue = { value -> value.toIntOrNull()?.takeIf { it in 1..120 } },
             onDismiss = { input = null },
-            onSave = { address ->
+            onSave = { seconds ->
                 viewModel.updateNetworkSettings {
-                    it.copy(proxyAddress = address, proxyMode = NetworkProxyMode.CUSTOM)
+                    if (connect) it.copy(connectTimeoutSeconds = seconds) else it.copy(readTimeoutSeconds = seconds)
                 }
-                input = null
             },
         )
-        NetworkInput.CONNECT_TIMEOUT, NetworkInput.READ_TIMEOUT -> {
-            val connect = input == NetworkInput.CONNECT_TIMEOUT
-            val hint = stringResource(R.string.network_timeout_hint)
-            SettingsValueDialog(
-                title = if (connect) connectTitle else readTitle,
-                initialValue = (if (connect) network.connectTimeoutSeconds else network.readTimeoutSeconds).toString(),
-                hint = hint,
-                invalidMessage = hint,
-                keyboardType = KeyboardType.Number,
-                parseValue = { value -> value.toIntOrNull()?.takeIf { it in 1..120 } },
-                onDismiss = { input = null },
-                onSave = { seconds ->
-                    viewModel.updateNetworkSettings {
-                        if (connect) it.copy(connectTimeoutSeconds = seconds) else it.copy(readTimeoutSeconds = seconds)
-                    }
-                    input = null
-                },
-            )
-        }
-        null -> Unit
     }
 }

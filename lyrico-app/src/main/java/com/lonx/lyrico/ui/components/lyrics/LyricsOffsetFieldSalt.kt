@@ -51,7 +51,7 @@ internal fun LyricsOffsetFieldSalt(
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 text = "−${step}ms", onClick = { onDecrease() },
-                enabled = canDecrease, modifier = Modifier.weight(1f),
+                enabled = canDecrease, modifier = Modifier.weight(1f).repeatOffset(canDecrease, onDecrease),
                 size = ControlSize.Small, appearance = ButtonAppearance.Subtle,
             )
             Button(
@@ -75,7 +75,7 @@ internal fun LyricsOffsetFieldSalt(
             }
             Button(
                 text = "+${step}ms", onClick = { onIncrease() },
-                enabled = canIncrease, modifier = Modifier.weight(1f),
+                enabled = canIncrease, modifier = Modifier.weight(1f).repeatOffset(canIncrease, onIncrease),
                 size = ControlSize.Small, appearance = ButtonAppearance.Subtle,
             )
         }
@@ -104,12 +104,15 @@ internal fun LyricsOffsetInputDialogSalt(
     inputHint: String,
     onToggleSign: () -> Unit,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier,
 ) {
     SaltConfirmDialog(
         show = show, title = stringResource(R.string.label_lyrics_offset),
-        onDismissRequest = onDismiss, onConfirm = { onConfirm() },
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+        onConfirm = onConfirm,
         cancelText = stringResource(R.string.cancel), confirmText = stringResource(R.string.confirm),
         confirmEnabled = isValid, dismissOnConfirm = false,
     ) {

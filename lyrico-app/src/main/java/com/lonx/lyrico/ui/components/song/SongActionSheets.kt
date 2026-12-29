@@ -3,15 +3,21 @@ package com.lonx.lyrico.ui.components.song
 import android.content.Intent
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.db.dao.SongListRow
 import com.lonx.lyrico.data.settings.UiEngine
+import com.lonx.lyrico.ui.components.dialog.DialogWithValue
 import com.lonx.lyrico.ui.components.dialog.YesNoDialog
 import com.lonx.lyrico.ui.components.dialog.dialogInputFocusModifier
+import com.lonx.lyrico.ui.playback.LocalPlayMusic
+import com.lonx.lyrico.ui.playback.toPreviewSong
 import com.lonx.lyrico.ui.theme.LocalUiEngine
 
 @Composable
@@ -29,15 +35,13 @@ fun SongActionSheets(
     onShowDetail: () -> Unit,
     onShowDelete: () -> Unit,
     onShowRename: () -> Unit,
-    onPlay: (SongListRow) -> Unit,
     onDelete: (SongListRow) -> Unit,
     onRename: (SongListRow, String) -> Unit,
 ) {
     val context = LocalContext.current
-    val song = selectedSong
-
+    val playMusic = LocalPlayMusic.current
     val shareTitle = stringResource(R.string.share_chooser_title)
-    if (song != null) {
+    selectedSong?.let { song ->
         SongMenuBottomSheet(
             show = showMenuSheet,
             song = song,
@@ -45,7 +49,7 @@ fun SongActionSheets(
             onDismissFinished = onDismissMenuFinished,
             onPlay = {
                 onDismissMenu()
-                onPlay(song)
+                playMusic(song.toPreviewSong())
             },
             showInfo = onShowDetail,
             onDelete = onShowDelete,
@@ -67,23 +71,38 @@ fun SongActionSheets(
             song = song,
             onDismissRequest = onDismissDetail,
         )
+    }
 
-        YesNoDialog(
-            title = stringResource(R.string.dialog_delete_file_title),
-            show = showDeleteDialog,
-            summary = stringResource(R.string.dialog_delete_file_content, song.fileName),
-            onConfirm = {
+    // 菜单可以在对话框关闭后继续使用选中的歌曲。先清除本次操作的目标，避免同帧重复提交。
+    var pendingSong by remember(selectedSong, showDeleteDialog, showRenameDialog) {
+        mutableStateOf(selectedSong.takeIf { showDeleteDialog || showRenameDialog })
+    }
+    fun dismissAction(dismiss: () -> Unit) {
+        if (pendingSong == null) return
+        pendingSong = null
+        dismiss()
+    }
+
+    YesNoDialog(
+        title = stringResource(R.string.dialog_delete_file_title),
+        show = showDeleteDialog && pendingSong != null,
+        summary = pendingSong?.let { stringResource(R.string.dialog_delete_file_content, it.fileName) },
+        onConfirm = {
+            pendingSong?.let {
                 onDismissMenu()
-                onDelete(song)
-            },
-            onDismissRequest = onDismissDelete,
-        )
+                onDelete(it)
+            }
+        },
+        onDismissRequest = { dismissAction(onDismissDelete) },
+    )
 
+    DialogWithValue(pendingSong.takeIf { showRenameDialog }) { song, show, finish ->
         RenameSongDialog(
-            show = showRenameDialog,
+            show = show,
             song = song,
-            onDismissRequest = onDismissRename,
-            onConfirm = { newFileName -> onRename(song, newFileName) },
+            onDismissRequest = { dismissAction(onDismissRename) },
+            onDismissFinished = finish,
+            onConfirm = { newFileName -> pendingSong?.let { onRename(it, newFileName) } },
         )
     }
 }
@@ -93,12 +112,13 @@ private fun RenameSongDialog(
     show: Boolean,
     song: SongListRow,
     onDismissRequest: () -> Unit,
+    onDismissFinished: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
     val extensionDot = if (!song.fileExtension.isNullOrEmpty()) "." + song.fileExtension else ""
     val oldName = song.fileName.substringBeforeLast('.')
 
-    val nameState = remember(show, song.uri, song.fileName) { TextFieldState(oldName) }
+    val nameState = remember { TextFieldState(oldName) }
     val newName = nameState.text.toString()
 
     YesNoDialog(
@@ -106,6 +126,7 @@ private fun RenameSongDialog(
         show = show,
         confirmEnabled = newName.isNotBlank() && newName.trim() + extensionDot != song.fileName,
         onDismissRequest = onDismissRequest,
+        onDismissFinished = onDismissFinished,
         onConfirm = {
             val fullNewName = newName.trim() + extensionDot
             if (newName.isNotBlank() && fullNewName != song.fileName) {

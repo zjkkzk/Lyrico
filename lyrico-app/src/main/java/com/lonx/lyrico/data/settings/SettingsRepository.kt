@@ -2,6 +2,7 @@ package com.lonx.lyrico.data.settings
 
 import com.lonx.lyrico.data.batch.BatchMatchConfig
 import com.lonx.lyrico.data.log.LogRetentionOption
+import com.lonx.lyrico.data.lyrics.AnnotationOptions
 import com.lonx.lyrico.data.lyrics.LyricsFormat
 import com.lonx.lyrico.data.lyrics.LyricsLineTrack
 import com.lonx.lyrico.data.lyrics.LyricsRenderConfig
@@ -18,6 +19,8 @@ import com.lonx.lyrico.data.text.ConversionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+data class ArtistPosterSettings(val folder: String?, val revision: Long)
+
 interface SettingsRepository {
     /** Null only until DataStore emits its first persisted value. */
     val networkSettings: StateFlow<NetworkSettings?>
@@ -28,7 +31,7 @@ interface SettingsRepository {
     suspend fun activatePro()
     suspend fun deactivatePro()
     val artistPosterFolder: Flow<String?>
-    val artistPosterRevision: Flow<Long>
+    val artistPosterSettings: StateFlow<ArtistPosterSettings?>
     suspend fun refreshArtistPosters()
     suspend fun setArtistPosterFolder(uri: String)
     suspend fun clearArtistPosterFolder()
@@ -71,6 +74,7 @@ interface SettingsRepository {
     val onlyTranslationIfAvailable: Flow<Boolean>
     val removeEmptyLines: Flow<Boolean>
     val lyricsTagLineKeywords: Flow<List<String>>
+    val annotationOptions: Flow<AnnotationOptions>
     val logRetentionOption: Flow<LogRetentionOption>
 
     val lyricRenderConfigFlow: Flow<LyricsRenderConfig>
@@ -112,6 +116,7 @@ interface SettingsRepository {
     suspend fun saveOnlyTranslationIfAvailable(enabled: Boolean)
     suspend fun saveRemoveEmptyLines(enabled: Boolean)
     suspend fun saveLyricsTagLineKeywords(keywords: List<String>)
+    suspend fun updateAnnotationOptions(transform: (AnnotationOptions) -> AnnotationOptions)
     suspend fun saveLogRetentionOption(option: LogRetentionOption)
     suspend fun getLyricRenderConfig(): LyricsRenderConfig
     suspend fun exportSettings(): String

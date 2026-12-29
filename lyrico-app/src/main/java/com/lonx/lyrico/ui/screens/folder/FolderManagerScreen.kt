@@ -4,8 +4,6 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -37,14 +35,13 @@ import com.lonx.lyrico.domain.folder.folderDisplayName
 import com.lonx.lyrico.platform.storage.UriUtils
 import com.lonx.lyrico.ui.components.bar.SelectionTopBarState
 import com.lonx.lyrico.ui.components.bar.rememberPageScrollBehavior
+import com.lonx.lyrico.ui.components.fab.GlassFabBackdropMiuix
 import com.lonx.lyrico.ui.components.song.SongActionSheets
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.EditMetadataDestination
 import com.lonx.lyrico.ui.screens.batch.SongBatchSelectionActions
 import com.lonx.lyrico.ui.screens.library.SongSelectionViewModel
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.EditMetadataDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -53,9 +50,8 @@ import org.koin.androidx.compose.koinViewModel
 private const val ROOT_FOLDER_ID = -1L
 
 @Composable
-@Destination<RootGraph>(route = "folder_manager")
-fun FolderManagerScreen(
-    navigator: DestinationsNavigator,
+internal fun FolderManagerScreen(
+    navigator: AppNavigator,
 ) {
     val viewModel: FolderManagerViewModel = koinViewModel()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
@@ -186,7 +182,7 @@ fun FolderManagerScreen(
         if (currentFolder != null) {
             navigateToFolder(parentFolder?.id ?: ROOT_FOLDER_ID, forward = false)
         } else {
-            navigator.navigateUp()
+            navigator.back()
         }
     }
     val allCurrentSongsSelected =
@@ -305,13 +301,12 @@ fun FolderManagerScreen(
             onShowDetail = { showDetailSheet = true },
             onShowDelete = { showDeleteDialog = true },
             onShowRename = { showRenameDialog = true },
-            onPlay = { song -> selectionViewModel.play(context, song) },
             onDelete = { song -> selectionViewModel.delete(song) },
             onRename = { song, newFileName -> selectionViewModel.renameSong(song, newFileName) },
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    GlassFabBackdropMiuix(enabled = isSelectionMode, background = {
         when (LocalUiEngine.current) {
             UiEngine.SALT -> FolderManagerSalt(
                 state = presentationState,
@@ -347,7 +342,7 @@ fun FolderManagerScreen(
                 content = folderContent,
             )
         }
-
+    }) {
         SongBatchSelectionActions(
             navigator = navigator,
             songs = currentSongs,

@@ -12,11 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.ui.components.effect.LocalMiuixBackdrop
 import com.lonx.lyrico.ui.components.effect.LocalMiuixMenuWindowHost
+import com.lonx.lyrico.ui.components.effect.LocalMiuixPageBackdrop
 import com.lonx.lyrico.ui.components.effect.rememberMiuixPanelBackdrop
+import com.lonx.lyrico.ui.components.message.TopMessageDialogLayer
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
@@ -37,7 +41,7 @@ internal fun MiuixBottomSheet(
     scrollContent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val body: @Composable () -> Unit = {
+    val body by rememberUpdatedState<@Composable () -> Unit>({
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             tools?.let {
                 SheetTools(it)
@@ -53,7 +57,7 @@ internal fun MiuixBottomSheet(
                 Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) { it() }
             }
         }
-    }
+    })
     val backdrop = LocalMiuixBackdrop.current
     if (backdrop != null) {
         val panelBackdrop = rememberMiuixPanelBackdrop(backdrop)
@@ -63,6 +67,7 @@ internal fun MiuixBottomSheet(
         val nativeSurface = glassBottomSheetSurface(backdrop, material, stroke, containerColor)
         BottomSheetOverlayLayout(
             show = show,
+            renderInRootScaffold = !LocalMiuixMenuWindowHost.current,
             title = title?.takeIf { it.isNotBlank() },
             enableNestedScroll = enableNestedScroll,
             allowDismiss = allowDismiss,
@@ -77,7 +82,11 @@ internal fun MiuixBottomSheet(
                 if (isOverscroll) surface else panelBackdrop.capture(scrimColor).then(surface)
             },
         ) {
-            CompositionLocalProvider(LocalMiuixBackdrop provides panelBackdrop) { body() }
+            CompositionLocalProvider(
+                LocalMiuixBackdrop provides panelBackdrop,
+                LocalMiuixPageBackdrop provides null,
+                content = body,
+            )
         }
     } else {
         WindowBottomSheet(
@@ -88,7 +97,12 @@ internal fun MiuixBottomSheet(
             onDismissRequest = onDismissRequest,
             onDismissFinished = onDismissFinished,
             content = {
-                CompositionLocalProvider(LocalMiuixMenuWindowHost provides true, content = body)
+                TopMessageDialogLayer()
+                CompositionLocalProvider(
+                    LocalMiuixMenuWindowHost provides true,
+                    LocalMiuixPageBackdrop provides null,
+                    content = body,
+                )
             },
         )
     }

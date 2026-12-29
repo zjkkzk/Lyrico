@@ -36,17 +36,13 @@ import com.lonx.lyrico.R
 import com.lonx.lyrico.data.artwork.ArtistPosterFile
 import com.lonx.lyrico.ui.components.bar.BindMiuixTopBarScrollState
 import com.lonx.lyrico.ui.components.bar.PageScrollBehavior
+import com.lonx.lyrico.ui.components.card.MiuixListCard
+import com.lonx.lyrico.ui.components.card.MiuixPageCard
 import com.lonx.lyrico.ui.components.icons.LucideIcons
-import com.lonx.lyrico.ui.components.icons.PreferenceIconTone
-import com.lonx.lyrico.ui.components.image.ImageViewer
-import com.lonx.lyrico.ui.components.image.ImageViewerItem
-import com.lonx.lyrico.ui.components.image.ImageViewerMenuAction
-import com.lonx.lyrico.ui.components.image.ImageViewerSource
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
 import com.lonx.lyrico.ui.components.library.illustration.ArtistPosterIllustration
 import com.lonx.lyrico.ui.components.library.illustration.LoadErrorIllustration
 import com.lonx.lyrico.ui.components.scaffold.pageOverscrollMiuix
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -65,12 +61,6 @@ internal fun ArtistPosterFolderContentsMiuix(
     onChangeFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileMenu: (ArtistPosterFile) -> Unit,
-    onCrop: (ArtistPosterFile, android.graphics.Bitmap) -> Unit,
-    onRename: (ArtistPosterFile) -> Unit,
-    onArtistDetails: (ArtistPosterFile) -> Unit,
-    onPreviewSelection: (String) -> Unit,
-    previewUri: String?,
-    onDismissPreview: () -> Unit,
     padding: PaddingValues,
     scrollBehavior: PageScrollBehavior
 ) {
@@ -151,7 +141,7 @@ internal fun ArtistPosterFolderContentsMiuix(
             }
         }
         items(files, key = { it.uri }) { file ->
-                            Card(
+                MiuixListCard(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = if (enabled && !isLoading) { { onFileMenu(file) } } else null,
                     showIndication = true
@@ -179,13 +169,6 @@ internal fun ArtistPosterFolderContentsMiuix(
 
         }
     }
-    val previewIndex = files.indexOfFirst { it.uri == previewUri }
-    if (previewIndex >= 0) {
-        PosterPreview(files, previewIndex, revision,
-            onRename = onRename, onArtistDetails = onArtistDetails, onPreviewSelection = onPreviewSelection,
-            onCrop = onCrop, enabled = enabled,
-            onDismiss = onDismissPreview)
-    }
 }
 
 /**
@@ -197,7 +180,7 @@ private fun ArtistPosterDirectoryCardMiuix(
     folder: ArtistPosterFolder,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    MiuixPageCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
@@ -239,38 +222,4 @@ private fun PosterImage(file: ArtistPosterFile, revision: Long, modifier: Modifi
                 Text(stringResource(R.string.artist_poster_preview_error), fontSize = MiuixTheme.textStyles.body2.fontSize)
         }
     }
-}
-
-@Composable
-private fun PosterPreview(files: List<ArtistPosterFile>, initialPage: Int, revision: Long,
-    onRename: (ArtistPosterFile) -> Unit, onArtistDetails: (ArtistPosterFile) -> Unit,
-    onPreviewSelection: (String) -> Unit, onCrop: (ArtistPosterFile, android.graphics.Bitmap) -> Unit,
-    enabled: Boolean, onDismiss: () -> Unit) {
-    val renameLabel = stringResource(R.string.action_rename)
-    val detailsLabel = stringResource(R.string.poster_artist_details)
-    val unmatchedLabel = stringResource(R.string.poster_artist_unmatched)
-    ImageViewer(
-        items = remember(files, revision) { files.map { file ->
-            ImageViewerItem(file.uri, file.name,
-                ImageViewerSource.Location(file.uri),
-                isVideo = file.name.endsWith(".mp4", true), revision = revision + file.lastModified)
-        } }, initialPage = initialPage,
-        actionsEnabled = enabled,
-        cropTitle = stringResource(R.string.label_crop_artist_image),
-        onCrop = { index, bitmap -> onCrop(files[index], bitmap) },
-        menuActions = { index ->
-            val file = files[index]
-            listOf(
-                ImageViewerMenuAction(
-                    title = renameLabel, icon = LucideIcons.Pencil, tone = PreferenceIconTone.Appearance,
-                    enabled = enabled, onClick = { onRename(file) }),
-                ImageViewerMenuAction(
-                    title = detailsLabel, icon = LucideIcons.Users, tone = PreferenceIconTone.Tools,
-                    enabled = enabled && file.artistId != null,
-                    summary = if (file.artistId == null) unmatchedLabel else null,
-                    onClick = { onArtistDetails(file) }),
-            )
-        },
-        onCurrentChanged = { onPreviewSelection(files[it].uri) }, onDismiss = onDismiss
-    )
 }

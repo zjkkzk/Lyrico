@@ -65,11 +65,10 @@ import com.lonx.lyrico.ui.components.sheet.ActionBottomSheet
 import com.lonx.lyrico.ui.components.sheet.SheetActionBar
 import com.lonx.lyrico.ui.components.tabs.SourcePillTab
 import com.lonx.lyrico.ui.components.tabs.SourcePillTabRow
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.playback.LocalPlayMusic
+import com.lonx.lyrico.ui.playback.LyricsAudition
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
-import com.ramcosta.composedestinations.result.ResultBackNavigator
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
@@ -77,14 +76,13 @@ import org.koin.androidx.compose.koinViewModel
 @SuppressLint("LocalContextGetResourceValueCall")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-@Destination<RootGraph>(route = "search_lyrics")
-fun SearchLyricsScreen(
+internal fun SearchLyricsScreen(
     title: String,
     artist: String,
     album: String,
     date: String,
-    navigator: DestinationsNavigator,
-    resultNavigator: ResultBackNavigator<LyricsSearchResult>
+    songLanguage: String? = null,
+    navigator: AppNavigator,
 ) {
     val viewModel: LyricsSearchViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsState()
@@ -99,20 +97,41 @@ fun SearchLyricsScreen(
     val scope = rememberCoroutineScope()
     val salt = LocalUiEngine.current == UiEngine.SALT
     var showLyricRenderConfig by remember { mutableStateOf(false) }
-    var showLyricsSheet by remember { mutableStateOf(false) }
-    var pendingSourceId by remember { mutableStateOf<String?>(null) }
-    var pendingSongId by remember { mutableStateOf<String?>(null) }
-
-    val selectedCandidate = remember(pendingSourceId, pendingSongId, uiState.results) {
-        val sourceId = pendingSourceId ?: return@remember null
-        val songId = pendingSongId ?: return@remember null
-        uiState.results[sourceId].orEmpty().firstOrNull { it.song.id == songId }
+    val details = viewModel.candidatePreview
+    val playMusic = LocalPlayMusic.current
+    val audio = navigator.searchAudio
+    val pendingSourceId = details.selected?.pluginId
+    val pendingSongId = details.selected?.id
+    val selectedCandidate = uiState.results[pendingSourceId]?.firstOrNull { it.song.id == pendingSongId }
+    val selectedCandidateKey = selectedCandidate?.song?.resultKey
+    val input = selectedCandidate?.takeIf { it.lyrics != null }?.let {
+        LyricsUiState(song = it.song, lyricsResult = it.lyrics, songLanguage = songLanguage)
     }
-    val selectedCandidateKey = selectedCandidate?.let { candidate ->
-        viewModel.candidateKey(pendingSourceId.orEmpty(), candidate.song.id)
-    }
+    val preview = details.preview(input ?: LyricsUiState(), lyricConfig)
+    val lyricsText = preview.content?.takeIf { it.isNotBlank() }
 
-    LaunchedEffect(title, artist, album, date) { viewModel.initialize(title, artist, album, date) }
+    val sourceId = uiState.availableSources.getOrNull(pagerState.currentPage - 1)?.id
+    CandidateChoicesEffect(details.session, uiState, sourceId)
+    CandidateSwitchEffect(details.session, viewModel::loadForAudition, lyricConfig, songLanguage)
+    fun returnLyricsToEditor() {
+        if (!details.canEditLyrics) return
+        val song = preview.song ?: return
+        val text = lyricsText ?: return
+        details.visible = false
+        navigator.returnMetadata(
+            LyricsSearchResult(
+                title = song.title, artist = song.artist, album = song.album, lyrics = text, date = song.date,
+                trackerNumber = null, picUrl = null, pluginId = song.pluginId, pluginName = song.pluginName,
+                applyTargets = setOf(MetadataFieldTarget.LYRICS), fields = emptyMap(),
+            )
+        )
+    }
+    val applying = details.canEditLyrics && details.session?.applyRequested == true
+    LaunchedEffect(applying) { if (applying) returnLyricsToEditor() }
+
+    LaunchedEffect(title, artist, album, date, songLanguage) {
+        viewModel.initialize(title, artist, album, date, songLanguage)
+    }
     LaunchedEffect(uiState.selectedSource?.id, uiState.availableSources) {
         val selectedSource = uiState.selectedSource
         val targetPage = if (selectedSource == null) 0 else uiState.availableSources.indexOfFirst { it.id == selectedSource.id } + 1
@@ -131,9 +150,7 @@ fun SearchLyricsScreen(
         viewModel.performSearch()
     }
     val onCandidateClick: (LyricsSearchCandidateUi) -> Unit = { candidate ->
-        pendingSourceId = candidate.song.pluginId
-        pendingSongId = candidate.song.id
-        showLyricsSheet = true
+        details.open(candidate.song)
         if (candidate.lyrics == null) viewModel.loadLyrics(candidate.song.pluginId, candidate)
     }
 
@@ -147,7 +164,7 @@ fun SearchLyricsScreen(
             actions = {
                 Spacer(Modifier.width(8.dp))
                 if (salt) SearchLyricsActionsSalt(submitSearch)
-                else SearchLyricsActionsMiuix(submitSearch)
+                else SearchSubmitButtonMiuix(submitSearch)
             },
         )
     }
@@ -194,14 +211,14 @@ fun SearchLyricsScreen(
     }
     if (salt) SearchLyricsSaltShell(
         title = stringResource(R.string.action_search_lyrics),
-        onBack = { navigator.popBackStack() },
+        onBack = { navigator.back() },
         onOpenLyricsSettings = { showLyricRenderConfig = true },
         searchField = searchField,
         sourceTabs = sourceTabs,
         content = { padding -> content(padding, topAppBarScrollBehavior) },
-    ) else SearchLyricsMiuixShell(
+    ) else OnlineSearchMiuix(
         title = stringResource(R.string.action_search_lyrics),
-        onBack = { navigator.popBackStack() },
+        onBack = { navigator.back() },
         scrollBehavior = topAppBarScrollBehavior,
         onOpenLyricsSettings = { showLyricRenderConfig = true },
         searchField = searchField,
@@ -210,20 +227,20 @@ fun SearchLyricsScreen(
     )
 
     val copySelectedLyrics: () -> Unit = {
-        selectedCandidate?.formattedLyrics?.takeIf { it.isNotBlank() }?.let { lyrics ->
-            scope.launch { clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("copy lyrics", lyrics))) }
+        if (lyricsText != null) {
+            scope.launch { clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("copy lyrics", lyricsText))) }
         }
     }
     ActionBottomSheet(
-        show = showLyricsSheet,
-        title = selectedCandidate?.song?.title,
+        show = details.visible && !details.listening && !applying,
+        title = selectedCandidate?.song?.title ?: details.selected?.title,
         enableNestedScroll = false,
         // 歌词正文交给外壳补 RoundedColumn 分组；卡片内不放按钮，复制与设置都在顶栏。
         groupContent = true,
         // 歌词预览自带滚动（与 enableNestedScroll=false 一致），Salt 下不再叠加外壳滚动。
         scrollContent = false,
-        onDismissRequest = { showLyricsSheet = false },
-        onDismissFinished = { pendingSourceId = null; pendingSongId = null },
+        onDismissRequest = { details.visible = false },
+        onDismissFinished = details::clear,
         tools = {
             val buttonStyle = PillButtonDefaults.style(if (salt) PillButtonSize.Medium else PillButtonSize.Large)
             SheetActionBar(
@@ -234,42 +251,46 @@ fun SearchLyricsScreen(
                             onClick = { showLyricRenderConfig = true },
                             style = buttonStyle,
                         )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton(
+                            text = stringResource(R.string.audition_listen),
+                            enabled = lyricsText != null && audio != null && lyricConfig != null,
+                            style = buttonStyle,
+                            onClick = listen@{
+                                val config = lyricConfig ?: return@listen
+                                val song = preview.song ?: return@listen
+                                if (audio == null || lyricsText == null) return@listen
+                                val session = details.prepareAudition(
+                                    song, lyricsText, config, uiState.availableSources, uiState.resultsFor(sourceId).map { it.song },
+                                )
+                                playMusic(audio.copy(audition = session))
+                            },
+                        )
                         if (salt) SaltIconButton(
                             icon = LucideIcons.Copy,
                             label = stringResource(R.string.action_copy_lyrics),
+                            enabled = lyricsText != null,
                             onClick = copySelectedLyrics,
                         )
                     }
                 },
                 trailing = {
-                    PillButton(
-                        text = stringResource(R.string.apply_lyrics_only_action),
-                        enabled = selectedCandidate?.formattedLyrics?.isNotBlank() == true,
-                        onClick = {
-                            selectedCandidate?.let { candidate ->
-                                val song = candidate.song
-                                showLyricsSheet = false
-                                resultNavigator.navigateBack(
-                                    LyricsSearchResult(
-                                        title = song.title, artist = song.artist, album = song.album,
-                                        lyrics = candidate.formattedLyrics, date = song.date,
-                                        trackerNumber = null, picUrl = null, pluginId = song.pluginId,
-                                        pluginName = song.pluginName,
-                                        applyTargets = setOf(MetadataFieldTarget.LYRICS), fields = emptyMap()
-                                    )
-                                )
-                            }
-                        },
-                        style = buttonStyle
-                    )
+                    if (details.canEditLyrics) {
+                        PillButton(
+                            text = stringResource(R.string.apply_lyrics_only_action),
+                            enabled = lyricsText != null,
+                            onClick = ::returnLyricsToEditor,
+                            style = buttonStyle
+                        )
+                    }
                 },
             )
         },
         content = {
             LyricsPreviewPane(
-                lyricsText = selectedCandidate?.formattedLyrics,
-                isLoading = selectedCandidateKey in uiState.loadingCandidateKeys,
-                error = selectedCandidateKey?.let { uiState.candidateErrors[it] },
+                lyricsText = lyricsText,
+                isLoading = selectedCandidateKey in uiState.loadingCandidateKeys || preview.isLoading,
+                error = preview.error ?: selectedCandidateKey?.let { uiState.candidateErrors[it] },
                 loadingText = stringResource(R.string.lyrics_loading),
                 failedText = stringResource(R.string.fetch_lyrics_failed),
                 emptyText = stringResource(R.string.lyrics_empty),
@@ -293,6 +314,22 @@ fun SearchLyricsScreen(
         onRemoveEmptyLinesChange = viewModel::setRemoveEmptyLines,
         onConversionModeChange = viewModel::setConversionMode
     )
+}
+
+private fun LyricsSearchUiState.resultsFor(sourceId: String?) =
+    if (sourceId == null) availableSources.flatMap { results[it.id].orEmpty() } else results[sourceId].orEmpty()
+
+/** 首个来源返回就能试听，其余来源返回后仍按搜索页的来源顺序补齐。 */
+@Composable
+internal fun CandidateChoicesEffect(
+    session: LyricsAudition.Candidate?,
+    state: LyricsSearchUiState,
+    sourceId: String?,
+) {
+    if (session == null) return
+    LaunchedEffect(session, state.availableSources, state.results, sourceId) {
+        session.updateChoices(state.resultsFor(sourceId).map { it.song })
+    }
 }
 
 @Composable
@@ -330,9 +367,7 @@ private fun SearchLyricsContent(
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             val source = if (page == 0) null else uiState.availableSources.getOrNull(page - 1)
             val sourceIds = if (source == null) uiState.availableSources.map { it.id } else listOf(source.id)
-            val results = if (source == null) {
-                uiState.availableSources.flatMap { uiState.results[it.id].orEmpty() }
-            } else uiState.results[source.id].orEmpty()
+            val results = uiState.resultsFor(source?.id)
             val isLoading = sourceIds.any { it in uiState.loadingSourceIds }
             val error = sourceIds.firstNotNullOfOrNull { uiState.errors[it] }
             val loadMoreError = sourceIds.firstNotNullOfOrNull { sourceId -> uiState.loadMoreErrors[sourceId]?.let { sourceId to it } }
@@ -392,7 +427,7 @@ private fun LyricsSearchResultList(
 ) {
     val listState = rememberLazyListState()
     BindMiuixTopBarScrollState(scrollBehavior, active) { listState.canScrollBackward }
-    val firstResultKey = results.firstOrNull()?.let { it.song.pluginId to it.song.id }
+    val firstResultKey = results.firstOrNull()?.song?.resultKey
     var previousFirstResultKey by remember(searchKeyword) { mutableStateOf(firstResultKey) }
     val keepAtTop = previousFirstResultKey != firstResultKey && !listState.canScrollBackward
     SideEffect {
@@ -408,7 +443,7 @@ private fun LyricsSearchResultList(
         contentPadding = scaffoldContentPadding(contentPadding, topExtra = 2.dp, bottomExtra = 2.dp, horizontalExtra = 12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
     ) {
-        items(results, key = { "${it.song.pluginId}\u0000${it.song.id}" }) { candidate ->
+        items(results, key = { it.song.resultKey }) { candidate ->
             SearchResultItem(candidate.song, showCover = false, showExtendedMetadata = false, onClick = { onCandidateClick(candidate) })
         }
         when {

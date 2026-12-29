@@ -25,7 +25,10 @@ import java.io.File
 
 sealed interface ImageViewerSource {
     data class Location(val uri: String) : ImageViewerSource
-    data class Bytes(val data: ByteArray, val origin: String? = null, val embedded: Boolean = false) : ImageViewerSource
+    data class Bytes(val data: ByteArray, val origin: String? = null, val embedded: Boolean = false) : ImageViewerSource {
+        // Thumbnail and full-size requests share the same immutable byte array.
+        internal val contentHash by lazy { data.contentHashCode() }
+    }
     data class Artwork(val request: CoverRequest) : ImageViewerSource
 }
 
@@ -47,7 +50,7 @@ data class ImageViewerItem(
     }
     internal val cacheKey: String get() = "$key:$revision:" + when (source) {
         is ImageViewerSource.Location -> source.uri
-        is ImageViewerSource.Bytes -> source.data.contentHashCode().toString()
+        is ImageViewerSource.Bytes -> source.contentHash.toString()
         is ImageViewerSource.Artwork -> source.request.toString()
     }
     internal val videoUri: String get() = (source as ImageViewerSource.Location).uri
@@ -59,7 +62,8 @@ data class ImageViewerItem(
                 // An artist's display fallback is not that artist's poster.
                 ImageViewerSource.Artwork(if (model.artistName != null) model.copy(fallbackToAny = false) else model))
             is ByteArray -> model.takeIf { it.isNotEmpty() }?.let {
-                ImageViewerItem("bytes:${it.contentHashCode()}", name, ImageViewerSource.Bytes(it))
+                val bytes = ImageViewerSource.Bytes(it)
+                ImageViewerItem("bytes:${bytes.contentHash}", name, bytes)
             }
             is Uri -> from(model.toString(), name)
             is File -> from(Uri.fromFile(model), name)
@@ -84,6 +88,9 @@ internal suspend fun ImageViewerItem.resolveForPreview(context: Context, reader:
                 }
                 is ImageViewerSource.Bytes -> this@resolveForPreview.takeIf { source.data.validArtwork() != null }
                 is ImageViewerSource.Location -> this@resolveForPreview
+            }?.also { item ->
+                // 在 IO 线程预热图片的缓存键，避免在绘制缩略图时遍历大图字节。
+                (item.source as? ImageViewerSource.Bytes)?.contentHash
             }
         } catch (error: CancellationException) {
             throw error

@@ -1,9 +1,7 @@
 package com.lonx.lyrico.ui.screens.search
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -17,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,26 +24,24 @@ import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import com.lonx.lyrico.ui.components.bar.SelectionTopBarState
 import com.lonx.lyrico.ui.components.bar.rememberPageScrollBehavior
+import com.lonx.lyrico.ui.components.fab.GlassFabBackdropMiuix
 import com.lonx.lyrico.ui.components.song.SongActionSheets
 import com.lonx.lyrico.ui.components.tabs.SourcePillTab
 import com.lonx.lyrico.ui.components.tabs.SourcePillTabRow
+import com.lonx.lyrico.ui.navigation.AlbumDetailDestination
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.ArtistDetailDestination
+import com.lonx.lyrico.ui.navigation.EditMetadataDestination
 import com.lonx.lyrico.ui.screens.batch.SongBatchSelectionActions
 import com.lonx.lyrico.ui.screens.library.SongSelectionViewModel
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.AlbumDetailDestination
-import com.ramcosta.composedestinations.generated.destinations.ArtistDetailDestination
-import com.ramcosta.composedestinations.generated.destinations.EditMetadataDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
-@Destination<RootGraph>(route = "local_search")
-fun LocalSearchScreen(navigator: DestinationsNavigator) {
+internal fun LocalSearchScreen(navigator: AppNavigator) {
     val viewModel: LocalSearchViewModel = koinViewModel()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -62,7 +57,6 @@ fun LocalSearchScreen(navigator: DestinationsNavigator) {
     )
     val swipeSelectionSecondaryLabel = if (!isSelectionMode) stringResource(R.string.swipe_selection_range_start) else null
     val topAppBarScrollBehavior = rememberPageScrollBehavior()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val searchTabs = LocalSearchTab.entries.filter { it != LocalSearchTab.Lyrics || lyricSearchEnabled == true }
     val pagerState = rememberPagerState(pageCount = { searchTabs.size })
@@ -136,7 +130,7 @@ fun LocalSearchScreen(navigator: DestinationsNavigator) {
             LocalSearchSaltShell(
                 title = stringResource(R.string.local_search_title),
                 selection = saltSelectionState,
-                onBack = { navigator.popBackStack() },
+                onBack = { navigator.back() },
                 isSelectionMode = isSelectionMode,
                 searchState = state,
                 onSearch = viewModel::onQueryChange,
@@ -154,7 +148,7 @@ fun LocalSearchScreen(navigator: DestinationsNavigator) {
                 selectedSongUris = selectedSongUris,
                 selectionViewModel = selectionViewModel,
                 topAppBarScrollBehavior = topAppBarScrollBehavior,
-                onBack = { navigator.popBackStack() },
+                onBack = { navigator.back() },
                 searchState = state,
                 onSearch = viewModel::onQueryChange,
                 searchTabs = searchTabs,
@@ -165,8 +159,7 @@ fun LocalSearchScreen(navigator: DestinationsNavigator) {
             )
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        shell(searchState)
+    GlassFabBackdropMiuix(enabled = isSelectionMode, background = { shell(searchState) }) {
         SongBatchSelectionActions(
             navigator = navigator,
             songs = visibleSongs,
@@ -194,7 +187,6 @@ fun LocalSearchScreen(navigator: DestinationsNavigator) {
             onShowDetail = { showDetailSheet = true },
             onShowDelete = { showDeleteDialog = true },
             onShowRename = { showRenameDialog = true },
-            onPlay = { song -> selectionViewModel.play(context, song) },
             onDelete = { song -> selectionViewModel.delete(song) },
             onRename = { song, newFileName -> selectionViewModel.renameSong(song, newFileName) }
         )

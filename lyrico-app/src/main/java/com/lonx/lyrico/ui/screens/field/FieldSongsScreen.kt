@@ -2,7 +2,6 @@ package com.lonx.lyrico.ui.screens.field
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -14,7 +13,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,26 +21,24 @@ import com.lonx.lyrico.data.db.dao.SongListRow
 import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.ui.components.bar.SelectionTopBarState
 import com.lonx.lyrico.ui.components.bar.rememberPageScrollBehavior
+import com.lonx.lyrico.ui.components.fab.GlassFabBackdropMiuix
 import com.lonx.lyrico.ui.components.library.SelectableLibraryItem
 import com.lonx.lyrico.ui.components.song.SongActionSheets
 import com.lonx.lyrico.ui.components.song.SongListItemActions
 import com.lonx.lyrico.ui.components.song.SongListItemContent
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.EditMetadataDestination
 import com.lonx.lyrico.ui.screens.batch.SongBatchSelectionActions
 import com.lonx.lyrico.ui.screens.library.SongSelectionViewModel
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.EditMetadataDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 
 @Composable
-@Destination<RootGraph>(route = "field_songs")
-fun FieldSongsScreen(
-    navigator: DestinationsNavigator,
+internal fun FieldSongsScreen(
+    navigator: AppNavigator,
     fieldCode: String,
     component: Boolean = false,
 ) {
@@ -58,7 +54,6 @@ fun FieldSongsScreen(
     val selectedTab = pagerState.targetPage
     val songs = if (selectedTab == 0) uiState.songsWithField else uiState.songsWithoutField
     val scrollBehavior = rememberPageScrollBehavior()
-    val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     var selectedSong by remember { mutableStateOf<SongListRow?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -117,7 +112,7 @@ fun FieldSongsScreen(
         selection = selectionState,
     )
     val actions = FieldSongsActions(
-        onBack = { navigator.popBackStack() },
+        onBack = { navigator.back() },
         onRefresh = viewModel::refresh,
         onOpenSong = { song -> navigator.navigate(EditMetadataDestination(songFileUri = song.uri)) },
         onToggleSelection = { song -> selectionViewModel.toggleSelection(song.uri) },
@@ -135,7 +130,7 @@ fun FieldSongsScreen(
         onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
     )
 
-    Box(Modifier.fillMaxSize()) {
+    GlassFabBackdropMiuix(enabled = isSelectionMode, background = {
         when (LocalUiEngine.current) {
             UiEngine.SALT -> FieldSongsSalt(
                 state = presentationState,
@@ -150,7 +145,7 @@ fun FieldSongsScreen(
                 scrollBehavior = scrollBehavior,
             )
         }
-
+    }) {
         SongActionSheets(
             selectedSong = selectedSong,
             showMenuSheet = showMenu,
@@ -165,7 +160,6 @@ fun FieldSongsScreen(
             onShowDetail = { showDetail = true },
             onShowDelete = { showDelete = true },
             onShowRename = { showRename = true },
-            onPlay = { selectionViewModel.play(context, it) },
             onDelete = { showDelete = false; selectionViewModel.delete(it) },
             onRename = { song, name -> showRename = false; selectionViewModel.renameSong(song, name) },
         )

@@ -4,6 +4,17 @@ import com.lonx.lyrico.data.lyrics.LyricsFormat
 import com.lonx.lyrico.data.lyrics.document.LyricsDocument
 import com.lonx.lyrico.data.lyrics.document.LyricsDocumentLine
 import com.lonx.lyrico.data.lyrics.document.LyricsTrackType
+import com.lonx.lyrico.domain.lyrics.LyricsTimestamp
+
+internal fun LyricsDocumentLine.ttmlEndMs(): Long {
+    endMs?.let { return it }
+    val last = words.lastOrNull { it.startMs != null }
+    return last?.endMs ?: LyricsTimestamp.shift(last?.startMs ?: startMs ?: 0L, 2_000L)
+}
+
+internal fun LyricsDocument.hasUntimedOriginalText(): Boolean =
+    tracks.firstOrNull { it.type == LyricsTrackType.Original }?.lines.orEmpty()
+        .any { it.startMs == null && it.visibleText().isNotBlank() }
 
 internal fun LyricsDocument.hasRenderableLyrics(format: LyricsFormat): Boolean {
     if (format == LyricsFormat.TTML) return hasTtmlLyrics()
@@ -44,7 +55,7 @@ internal fun LyricsDocument.linkedLinesForOriginal(
         if (type == null || type == LyricsTrackType.Background) {
             val byKey = original.linkKey?.let { key -> background.filter { it.linkKey == key } }
                 ?.takeIf { it.isNotEmpty() }
-            addAll(byKey ?: background.filter { it.startMs == original.startMs })
+            addAll(byKey ?: background.filter { it.linkKey == null && it.startMs == original.startMs })
         }
         if (type == null || type == LyricsTrackType.Translation) {
             translations.forEach { track ->
@@ -59,17 +70,40 @@ internal fun LyricsDocument.linkedLinesForOriginal(
     }
 }
 
+/** 同一原文可对应多个语言版本，按源文件顺序保留每一行及其词时间。 */
+internal fun LyricsDocument.linkedLinesByOriginal(
+    originals: List<LyricsDocumentLine>,
+    type: LyricsTrackType,
+    removeEmptyLines: Boolean,
+): Map<Int, List<LyricsDocumentLine>> = buildMap<Int, MutableList<LyricsDocumentLine>> {
+    for (track in tracks) {
+        if (track.type != type) continue
+        for (line in track.lines) {
+            if (removeEmptyLines && line.isBlankOrPlaceholder()) continue
+            val index = line.linkedOriginalIndex(originals) ?: continue
+            getOrPut(index) { mutableListOf() }.add(line)
+        }
+    }
+}
+
 internal fun LyricsDocumentLine.linkedOriginalIndex(originals: List<LyricsDocumentLine>): Int? {
     linkKey?.let { key ->
         return originals.indexOfFirst { it.linkKey == key }.takeIf { it >= 0 }
     }
     startMs?.let { start ->
-        originals.indexOfFirst { it.startMs == start && (agentId == null || it.agentId == agentId) }
-            .takeIf { it >= 0 }?.let { return it }
+        // 同戳既有指定声部又有未标声部时，未标记的副轨优先跟随未标记的原文。
+        var fallback: Int? = null
+        originals.forEachIndexed { index, original ->
+            if (original.startMs != start) return@forEachIndexed
+            if (original.agentId == agentId) return index
+            if (agentId == null && fallback == null) fallback = index
+        }
+        return fallback
     }
     return null
 }
 
-internal fun needsRomanizationSeparator(previous: String, current: String): Boolean {
+internal fun LyricsDocumentLine.needsRomanizationSeparator(previous: String, current: String): Boolean {
+    if (EXPLICIT_READING_SPACING in extensions.values) return false
     return previous.lastOrNull()?.isWhitespace() != true && current.firstOrNull()?.isWhitespace() != true
 }

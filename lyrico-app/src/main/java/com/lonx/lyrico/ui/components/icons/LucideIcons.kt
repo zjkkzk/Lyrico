@@ -360,6 +360,15 @@ internal object LucideIcons {
         )
     }
 
+    // https://github.com/lucide-icons/lucide/blob/main/icons/circle-exclamation-point.svg
+    val CircleExclamationPoint: ImageVector by lazy {
+        lucideIcon("circle-exclamation-point",
+            "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
+            "M12 8v4",
+            "M12 16h.01",
+        )
+    }
+
     val Info: ImageVector by lazy {
         lucideIcon("info",
             "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
@@ -694,6 +703,50 @@ internal object LucideIcons {
         )
     }
 
+    // lucide-static 1.57.0, icons/chevron-down.svg, minus.svg, pause.svg, timer-reset.svg, list-restart.svg, locate-fixed.svg
+    // Archive SHA-256: afc8602c5231ce64ee227286f93772d0438eddd3b947b645bc14bfd1e49da518
+    val ChevronDown: ImageVector by lazy {
+        lucideIcon("chevron-down", "m6 9 6 6 6-6")
+    }
+
+    val Minus: ImageVector by lazy {
+        lucideIcon("minus", "M5 12h14")
+    }
+
+    val Pause: ImageVector by lazy {
+        lucideIcon("pause",
+            "M15 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z",
+            "M6 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z",
+        )
+    }
+
+    val TimerReset: ImageVector by lazy {
+        lucideIcon("timer-reset",
+            "M10 2h4",
+            "M12 14v-4",
+            "M4 13a8 8 0 0 1 8-7 8 8 0 1 1-5.3 14L4 17.6",
+            "M9 17H4v5",
+        )
+    }
+
+    val LocateFixed: ImageVector by lazy {
+        lucideIcon("locate-fixed",
+            "M2 12H5", "M19 12H22", "M12 2V5", "M12 19V22",
+            "M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0",
+            "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+        )
+    }
+
+    val ListRestart: ImageVector by lazy {
+        lucideIcon("list-restart",
+            "M21 5H3",
+            "M7 12H3",
+            "M7 19H3",
+            "M12 18a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L11 14",
+            "M11 10v4h4",
+        )
+    }
+
     val Play: ImageVector by lazy {
         lucideIcon("play",
             "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
@@ -806,6 +859,66 @@ internal object LucideIcons {
         lucideIcon("link",
             "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
             "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/clock.svg
+    val Clock: ImageVector by lazy {
+        lucideIcon("clock",
+            "M12 6v6l4 2",
+            "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/fold-vertical.svg
+    val FoldVertical: ImageVector by lazy {
+        lucideIcon("fold-vertical",
+            "M12 22v-6",
+            "M12 8V2",
+            "M4 12H2",
+            "M10 12H8",
+            "M16 12h-2",
+            "M22 12h-2",
+            "m15 19-3-3-3 3",
+            "m15 5-3 3-3-3",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/repeat-1.svg
+    val Repeat1: ImageVector by lazy {
+        lucideIcon("repeat-1",
+            "m17 2 4 4-4 4",
+            "M3 11v-1a4 4 0 0 1 4-4h14",
+            "m7 22-4-4 4-4",
+            "M21 13v1a4 4 0 0 1-4 4H3",
+            "M11 10h1v4",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/letter-text.svg
+    val LetterText: ImageVector by lazy {
+        lucideIcon("letter-text",
+            "M15 12h6",
+            "M15 6h6",
+            "M3 13l3.553-7.724a.5.5 0 0 1 .894 0L11 13",
+            "M3 18h18",
+            "M3.92 11h6.16",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/chevrons-up-down.svg
+    val ChevronsUpDown: ImageVector by lazy {
+        lucideIcon("chevrons-up-down",
+            "m7 15 5 5 5-5",
+            "m7 9 5-5 5 5",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/circle-check.svg
+    val CircleCheck: ImageVector by lazy {
+        lucideIcon("circle-check",
+            "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0",
+            "m16 9-5.5 5.5L8 12",
         )
     }
 

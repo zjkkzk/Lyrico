@@ -26,7 +26,9 @@ import com.lonx.lyrico.ui.components.effect.miuixFloatingBarEffects
 import com.lonx.lyrico.ui.components.effect.miuixTopBarEffects
 import com.lonx.lyrico.ui.components.effect.saltFloatingBarEffects
 import com.lonx.lyrico.ui.components.effect.saltTopBarEffects
-import com.lonx.lyrico.ui.screens.settings.PaletteOption
+import com.lonx.lyrico.ui.components.effect.supportsMiuixGlass
+import com.lonx.lyrico.ui.components.preference.PaletteOption
+import com.lonx.lyrico.ui.navigation.AppNavigator
 import com.lonx.lyrico.ui.screens.settings.Setting
 import com.lonx.lyrico.ui.screens.settings.SettingsCategoryPage
 import com.lonx.lyrico.ui.screens.settings.SettingsSection
@@ -35,16 +37,12 @@ import com.lonx.lyrico.ui.theme.LocalUiEngine
 import com.lonx.lyrico.ui.theme.color
 import com.lonx.lyrico.ui.theme.nameResId
 import com.lonx.lyrico.ui.theme.systemAccentColor
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 
 @Composable
-@Destination<RootGraph>(route = "settings_appearance")
-fun AppearanceSettingsScreen(navigator: DestinationsNavigator, target: String? = null) {
+internal fun AppearanceSettingsScreen(navigator: AppNavigator, target: String? = null) {
     val settingsViewModel = settingsViewModelWithEvents()
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val uiEngine = LocalUiEngine.current
@@ -127,11 +125,20 @@ fun AppearanceSettingsScreen(navigator: DestinationsNavigator, target: String? =
         }
         section(SettingsSection.Interface) {
             if (uiEngine == UiEngine.MIUIX) {
+                if (supportsMiuixGlass(Build.VERSION.SDK_INT)) {
+                    Toggle(
+                        Setting.MiuixGlass,
+                        checked = appearance.miuixGlass,
+                        onCheckedChange = { enabled ->
+                            settingsViewModel.updateUiAppearance { it.copy(miuixGlass = enabled) }
+                        },
+                    )
+                }
                 val effects = miuixTopBarEffects(Build.VERSION.SDK_INT)
                 Choice(
                     Setting.TopEffect,
                     selectedIndex = effects.indexOf(appearance.miuixTopBar),
-                    enabled = effects.size > 1,
+                    enabled = appearance.miuixGlass,
                     onSelectedIndexChange = { index ->
                         settingsViewModel.updateUiAppearance { it.copy(miuixTopBar = effects[index]) }
                     },
@@ -163,7 +170,7 @@ fun AppearanceSettingsScreen(navigator: DestinationsNavigator, target: String? =
                     Choice(
                         Setting.FloatingEffect,
                         selectedIndex = effects.indexOf(appearance.miuixFloatingBar),
-                        enabled = effects.size > 1,
+                        enabled = appearance.miuixGlass,
                         onSelectedIndexChange = { index ->
                             settingsViewModel.updateUiAppearance { it.copy(miuixFloatingBar = effects[index]) }
                         },

@@ -3,7 +3,6 @@
 package com.lonx.lyrico.ui.screens.batch
 
 import android.util.Log
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -33,13 +32,13 @@ import com.lonx.lyrico.ui.components.fab.FabIconColors
 import com.lonx.lyrico.ui.components.fab.FabMenuItem
 import com.lonx.lyrico.ui.components.fab.GlassFabBackdrop
 import com.lonx.lyrico.ui.components.icons.LucideIcons
+import com.lonx.lyrico.ui.components.message.LocalTopMessages
+import com.lonx.lyrico.ui.components.message.MessageKind
 import com.lonx.lyrico.ui.components.scaffold.PageScaffold
 import com.lonx.lyrico.ui.components.sheet.rememberSheetValue
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.EditFieldSettingsDestination
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.EditFieldSettingsDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -103,8 +102,7 @@ internal class BatchEditSelectionOptions<T>(
 }
 
 @Composable
-@Destination<RootGraph>(route = "batch_edit")
-fun BatchEditScreen(navigator: DestinationsNavigator) {
+internal fun BatchEditScreen(navigator: AppNavigator) {
     val viewModel: BatchEditViewModel = koinViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val visibleFields by viewModel.visibleFields.collectAsStateWithLifecycle()
@@ -118,8 +116,15 @@ fun BatchEditScreen(navigator: DestinationsNavigator) {
     var valueTarget by remember { mutableStateOf<BatchEditValueTarget?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val onLoadFailed = remember(context) {
-        { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
+    val messages = LocalTopMessages.current
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { error ->
+            error.asString(context)?.let { messages.show(it, MessageKind.Error) }
+            viewModel.clearErrorMessage()
+        }
+    }
+    val onLoadFailed: () -> Unit = remember(context, messages) {
+        { messages.show(context.getString(R.string.load_failed), MessageKind.Error) }
     }
     val valuePicker = remember(scope, onLoadFailed) {
         BatchEditSelectionOptions<BatchEditSelectableValue>(scope, onLoadFailed)
@@ -138,7 +143,7 @@ fun BatchEditScreen(navigator: DestinationsNavigator) {
     val edits = remember(uiState, visibleFields) { BatchEditChanges(uiState, visibleFieldCodes, customTagNames) }
     // 保存进度不影响编辑内容，避免进度更新使展开的预览重新读取已写入的歌词。
     val editPreviews = remember(
-        edits.toTaskConfig(), visibleFields, uiState.selectedSongsVersion, uiState.customTagPreviewVersion
+        edits.taskConfig, visibleFields, uiState.selectedSongsVersion, uiState.customTagPreviewVersion
     ) { viewModel.buildEditPreviews(edits) }
     val visibleCustomKeys = remember(customTagNames) { customTagNames.keys.toList() }
     LaunchedEffect(visibleCustomKeys) {
@@ -172,13 +177,13 @@ fun BatchEditScreen(navigator: DestinationsNavigator) {
     }
 
     BackHandler(enabled = !uiState.isSaving) {
-        if (expandedFabMenu) expandedFabMenu = false else navigator.popBackStack()
+        if (expandedFabMenu) expandedFabMenu = false else navigator.back()
     }
     GlassFabBackdrop(
         background = {
             PageScaffold(
                 title = stringResource(R.string.batch_edit_title),
-                onBack = { if (!uiState.isSaving) navigator.popBackStack() },
+                onBack = { if (!uiState.isSaving) navigator.back() },
                 actions = {
                     if (salt) BatchEditSaltAction(!uiState.isSaving, viewModel::saveBatchEdit)
                     else BatchEditMiuixAction(!uiState.isSaving, viewModel::saveBatchEdit)
@@ -187,7 +192,7 @@ fun BatchEditScreen(navigator: DestinationsNavigator) {
                     BatchEditTopBar(
                         enabled = !uiState.isSaving,
                         scrollBehavior = topAppBarScrollBehavior,
-                        onBack = { if (!uiState.isSaving) navigator.popBackStack() },
+                        onBack = { if (!uiState.isSaving) navigator.back() },
                         onSave = viewModel::saveBatchEdit
                     )
                 }
@@ -325,7 +330,7 @@ fun BatchEditScreen(navigator: DestinationsNavigator) {
     BatchEditSaveProgressSheet(
         state = uiState,
         onDismiss = { if (!uiState.isSaving) viewModel.closeSaveBottomSheet() },
-        onDismissFinished = { if (uiState.saveSuccess == true) navigator.popBackStack() },
+        onDismissFinished = { if (uiState.saveSuccess == true) navigator.back() },
         onAbort = viewModel::abortSave,
         onClose = viewModel::closeSaveBottomSheet
     )

@@ -1,6 +1,5 @@
 package com.lonx.lyrico.ui.components.bar
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +21,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.data.settings.MiuixTopBarEffect
+import com.lonx.lyrico.ui.components.effect.LocalMiuixBackdrop
 import com.lonx.lyrico.ui.components.effect.LocalUiAppearance
+import com.lonx.lyrico.ui.components.message.messageTopBar
 import com.lonx.lyrico.ui.components.scaffold.scaffoldTopAppBarInsetsPadding
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
@@ -64,6 +65,8 @@ internal fun MiuixTopAppBar(
     navigationIconPadding: Dp = GlassTopAppBarDefaults.HorizontalPadding,
     actionIconPadding: Dp = GlassTopAppBarDefaults.HorizontalPadding,
     centerObstructionStart: Dp = Dp.Unspecified,
+    titleAlpha: () -> Float = { 1f },
+    retainHeight: Boolean = true,
     bottomContent: @Composable () -> Unit = {},
 ) {
     val nativeScrollBehavior = scrollBehavior?.nativeBehavior
@@ -72,7 +75,7 @@ internal fun MiuixTopAppBar(
     val applyInsets = LocalTopBarInsets.current
     val height = LocalTopBarHeight.current
     val density = LocalDensity.current
-    val barModifier = if (height == null) modifier else modifier
+    val barModifier = if (!retainHeight || height == null) modifier else modifier
         .heightIn(min = height.minimum)
         .onSizeChanged { height.include(with(density) { it.height.toDp() }) }
     CompositionLocalProvider(LocalTopBarButtonSize provides GlassTopAppBarDefaults.ButtonSize) {
@@ -80,6 +83,7 @@ internal fun MiuixTopAppBar(
             CompositionLocalProvider(LocalGlassTopBar provides true) {
                 GlassTopAppBar(
                     title = title,
+                    titleAlpha = titleAlpha,
                     isContentScrolled = scrollBehavior?.isContentScrolled?.invoke() ?: false,
                     subtitle = subtitle,
                     modifier = barModifier,
@@ -110,7 +114,7 @@ internal fun MiuixTopAppBar(
                     else Modifier,
                 ),
                 color = if (applyInsets) MiuixTheme.colorScheme.surface else color,
-                titleColor = titleColor,
+                titleColor = titleColor.copy(alpha = titleColor.alpha * titleAlpha()),
                 subtitle = subtitle,
                 subtitleColor = subtitleColor,
                 navigationIcon = navigationIcon,
@@ -137,9 +141,9 @@ internal class MiuixTopBarBackdrop(val miuix: LayerBackdrop)
 
 @Composable
 internal fun rememberMiuixTopBarBackdrop(
-    enabled: Boolean = rememberMiuixTopBarEnabled(),
+    enabled: Boolean = LocalUiAppearance.current.miuixTopBar != MiuixTopBarEffect.STANDARD,
 ): MiuixTopBarBackdrop? {
-    if (!enabled || Build.VERSION.SDK_INT < 33) return null
+    if (!enabled || LocalMiuixBackdrop.current == null) return null
     val source = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     return remember(source) { MiuixTopBarBackdrop(source) }
 }
@@ -154,7 +158,7 @@ internal fun MiuixTopBarContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.messageTopBar()) {
         val density = LocalDensity.current
         // Selection mode drops the subtitle; keep the measured row space without retaining
         // other controls (such as search tabs). Re-measure after width or font changes.
@@ -168,7 +172,3 @@ internal fun MiuixTopBarContainer(
         }
     }
 }
-
-@Composable
-internal fun rememberMiuixTopBarEnabled(): Boolean =
-    LocalUiAppearance.current.miuixTopBar != MiuixTopBarEffect.STANDARD

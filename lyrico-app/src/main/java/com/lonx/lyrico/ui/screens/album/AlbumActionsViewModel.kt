@@ -10,13 +10,13 @@ import com.lonx.lyrico.R
 import com.lonx.lyrico.data.db.dao.SongListRow
 import com.lonx.lyrico.data.settings.SettingsRepository
 import com.lonx.lyrico.data.song.library.LibraryIndexRepository
-import com.lonx.lyrico.domain.song.usecase.DeleteSongsUseCase
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsResult
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsUseCase
 import com.lonx.lyrico.platform.audio.AlbumReplayGainCalculateState
 import com.lonx.lyrico.platform.audio.ReplayGainScanner
 import com.lonx.lyrico.ui.UiMessage
 import com.lonx.lyrico.ui.audio.toUiMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,8 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-
 data class AlbumActionsUiState(
+    val deletedAlbumId: Long? = null,
     val albumName: String? = null,
     val isCalculatingAlbumReplayGain: Boolean = false,
     val showAlbumReplayGainProgressDialog: Boolean = false,
@@ -39,13 +39,15 @@ data class AlbumActionsUiState(
     val albumReplayGainTotalTimeMillis: Long = 0
 )
 
-class AlbumActionsViewModel(
+internal class AlbumActionsViewModel(
     private val libraryIndexRepository: LibraryIndexRepository,
-    private val deleteSongsUseCase: DeleteSongsUseCase,
+    private val deletions: AlbumDeletionManager,
     private val saveAudioTagsUseCase: SaveAudioTagsUseCase,
     private val replayGainScanner: ReplayGainScanner,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
+
+    val deletingAlbumIds = deletions.pendingAlbumIds
 
     private val _uiState = MutableStateFlow(AlbumActionsUiState())
     val uiState: StateFlow<AlbumActionsUiState> = _uiState.asStateFlow()
@@ -80,22 +82,21 @@ class AlbumActionsViewModel(
         )
     }
 
-    fun deleteAlbum(albumId: Long) {
+    fun deleteAlbum(albumId: Long, songs: List<SongListRow>? = null) {
+        val deletion = deletions.delete(albumId, songs) ?: return
         viewModelScope.launch {
-            deleteAlbum(libraryIndexRepository.getSongsByAlbumId(albumId))
-        }
-    }
-
-    fun deleteAlbum(songs: List<SongListRow>) {
-        viewModelScope.launch {
-            val result = deleteSongsUseCase(songs)
-            _events.emit(
-                UiMessage.StringResource(
-                    R.string.album_delete_success,
-                    result.deleted,
-                    result.total
-                )
-            )
+            val result = try {
+                deletion.await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _events.emit(UiMessage.StringResource(R.string.unknown_error, error.message ?: error.javaClass.simpleName))
+                return@launch
+            }
+            _events.emit(UiMessage.StringResource(R.string.album_delete_success, result.deleted, result.total))
+            if (result.total > 0 && result.deleted == result.total) {
+                _uiState.update { it.copy(deletedAlbumId = albumId) }
+            }
         }
     }
 

@@ -5,8 +5,13 @@ import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lonx.audiotag.model.AudioPicture
@@ -24,21 +29,19 @@ import com.lonx.lyrico.data.log.AppLogLevel
 import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.data.log.AppLogType
 import com.lonx.lyrico.data.log.recordOperation
+import com.lonx.lyrico.data.lyrics.AnnotationPolicy
 import com.lonx.lyrico.data.lyrics.LyricsFileNames
 import com.lonx.lyrico.data.lyrics.LyricsFileTransfer
 import com.lonx.lyrico.data.lyrics.LyricsProcessingOptions
+import com.lonx.lyrico.data.lyrics.LyricsReadingProvider
 import com.lonx.lyrico.data.metadata.MetadataApplyPolicy
 import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.metadata.MetadataWriteMode
 import com.lonx.lyrico.data.metadata.StandardPluginField
-import com.lonx.lyrico.data.plugin.GlobalFieldProcessSettings
-import com.lonx.lyrico.data.plugin.defaultPluginFieldProcessConfig
 import com.lonx.lyrico.data.settings.ArtistSplitConfig
-import com.lonx.lyrico.data.settings.SettingsDefaults
 import com.lonx.lyrico.data.settings.SettingsRepository
 import com.lonx.lyrico.data.song.library.SongLibraryRepository
 import com.lonx.lyrico.data.song.search.LyricsSearchResult
-import com.lonx.lyrico.data.song.search.sanitizeStandardFields
 import com.lonx.lyrico.data.text.ConversionMode
 import com.lonx.lyrico.domain.lyrics.LyricsParser
 import com.lonx.lyrico.domain.lyrics.LyricsProcessingResult
@@ -46,13 +49,13 @@ import com.lonx.lyrico.domain.lyrics.LyricsProcessor
 import com.lonx.lyrico.domain.lyrics.LyricsTextTransform
 import com.lonx.lyrico.domain.metadata.SearchResultApplier
 import com.lonx.lyrico.domain.metadata.preserveHiddenEditFields
-import com.lonx.lyrico.domain.plugin.PluginFieldPostProcessor
 import com.lonx.lyrico.domain.song.usecase.ReadAudioTagsUseCase
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsResult
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsUseCase
 import com.lonx.lyrico.platform.audio.ReplayGainScanner
-import com.lonx.lyrico.platform.player.ExternalPlayerLauncher
 import com.lonx.lyrico.ui.UiMessage
+import com.lonx.lyrico.ui.playback.LyricsAudition
+import com.lonx.lyrico.ui.playback.LyricsPreviewSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,9 +66,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -108,31 +113,30 @@ data class EditMetadataUiState(
      */
     val exportLyricsResult: Boolean? = null,
     val importLyricsResult: Boolean? = null,
+    val annotationMessage: Int? = null,
 
     /**
      * 同专辑封面加载结果消息
      */
     val sameAlbumCoverMessage: UiMessage? = null
-)
+) {
+    val canAdjustLyrics get() = !isSaving && saveSuccess != true && !editingTagData?.lyrics.isNullOrBlank()
+}
 
 class EditMetadataViewModel(
     private val songLibraryRepository: SongLibraryRepository,
     private val readAudioTagsUseCase: ReadAudioTagsUseCase,
     private val saveAudioTagsUseCase: SaveAudioTagsUseCase,
     private val settingsRepository: SettingsRepository,
-    private val externalPlayerLauncher: ExternalPlayerLauncher,
     private val replayGainScanner: ReplayGainScanner,
     private val appLogRepository: AppLogRepository,
     private val editFieldConfigRepository: EditFieldConfigRepository,
     calls: Call.Factory,
+    private val readings: LyricsReadingProvider,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val TAG = "EditMetadataVM"
-    private val lyricRenderConfig = settingsRepository.lyricRenderConfigFlow.stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        null
-    )
 
     /**
      * 艺术家拆分配置。海报描述要与拆分后的艺术家对齐，所以与艺术家视图使用同一份规则。
@@ -149,8 +153,9 @@ class EditMetadataViewModel(
     private var currentSongUri: String? = null
     private var loadedSongUri: String? = null
 
-    /** 打开偏移面板时的歌词快照；偏移始终相对它计算，避免逐次累积误差。 */
-    private var preOffsetLyrics: String? = null
+    private var adjustedLyrics: LyricsPreviewSnapshot? = null
+    private var lyricsEditVersion = 0L
+    internal var offsetEditor by mutableStateOf<LyricsAudition.Editor?>(null)
 
     private val replayGainScan = ReplayGainScanController(
         scanner = replayGainScanner,
@@ -158,10 +163,16 @@ class EditMetadataViewModel(
         scope = viewModelScope,
     )
 
-    private val _currentShiftOffset = MutableStateFlow(0L)
-    val currentShiftOffset: StateFlow<Long> = _currentShiftOffset.asStateFlow()
     private val _uiState = MutableStateFlow(EditMetadataUiState())
     val uiState: StateFlow<EditMetadataUiState> = _uiState.asStateFlow()
+
+    private var restoredDraft = savedStateHandle.get<Bundle>("textDraft")
+
+    init {
+        savedStateHandle.setSavedStateProvider("textDraft") {
+            restoredDraft ?: uiState.value.saveTextDraft()
+        }
+    }
 
     internal val pictures = EditPicturesController(
         scope = viewModelScope,
@@ -177,32 +188,36 @@ class EditMetadataViewModel(
         recordException = { message, uri, error -> recordMetadataException(message, uri, error) },
     )
     private var metadataReadJob: Job? = null
+    private var lyricsProcessingJob: Job? = null
+    private val lyricsDispatcher = Dispatchers.Default.limitedParallelism(1)
 
-    /** 单曲编辑页按配置排序后的可见字段。 */
-    val collapsedFields = editFieldConfigRepository.configFlow.map { it.collapsedFields }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+    internal data class EditorFields(
+        val visible: List<EditFieldDefinition> = emptyList(),
+        val collapsed: Set<String> = emptySet(),
+    ) {
+        val canEditLyrics = visible.any { it.target == MetadataFieldTarget.LYRICS }
+    }
+
+    internal val editorFields = editFieldConfigRepository.configFlow
+        .map { EditorFields(it.visibleFieldsForScene(EditFieldScene.SingleEdit), it.collapsedFields) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, EditorFields())
 
     fun setFieldExpanded(code: String, expanded: Boolean) {
         viewModelScope.launch { editFieldConfigRepository.setExpanded(code, expanded) }
     }
 
-    val visibleFields: StateFlow<List<EditFieldDefinition>> =
-        editFieldConfigRepository.configFlow
-            .map { config ->
-                config.visibleFieldsForScene(EditFieldScene.SingleEdit)
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.Eagerly,
-                initialValue = emptyList(),
-            )
-
     fun readMetadata(uriString: String) {
-        if (currentSongUri != uriString) pendingWritePermissionUri = null
         val changedSong = currentSongUri != uriString
+        if (!changedSong && metadataReadJob?.isActive == true) return
         val hadLoadedSong = !changedSong && loadedSongUri == uriString
         currentSongUri = uriString
         if (changedSong) {
+            pendingWritePermissionUri = null
+            adjustedLyrics = null
+            lyricsEditVersion++
+            offsetEditor = null
+            lyricsProcessingJob?.cancel()
             loadedSongUri = null
             currentSong = null
             _uiState.value = EditMetadataUiState()
@@ -214,19 +229,23 @@ class EditMetadataViewModel(
             _uiState.update { it.copy(readFailed = false) }
             try {
                 val song = songLibraryRepository.getSongByUri(uriString)
-                val audioTagData = readAudioTagsUseCase(uriString)
+                // 返回编辑页时先核对库记录。其他入口改过这首歌才需要重读标签和内嵌图片。
+                if (hadLoadedSong && currentSong == song && currentSong?.fileSize == song?.fileSize) return@launch
+                val audioTagData = readAudioTagsUseCase(uriString, song?.fileName)
                 currentCoroutineContext().ensureActive()
                 if (!pictures.isCurrent(ticket)) return@launch
                 currentSong = song
                 loadedSongUri = uriString
-                val displayFileName = song?.fileName ?: audioTagData.fileName
+                val displayFileName = song?.fileName?.takeIf { it.isNotBlank() } ?: audioTagData.fileName
                 val displayPicture = audioTagData.pictures.frontCoverOrFallback()
                 val displayCover = displayPicture?.data
+                val draft = restoredDraft?.restoreTextDraft(uriString, audioTagData)
+                restoredDraft = null
 
                 _uiState.update { state ->
                     val keepDraft = hadLoadedSong && state.isEditing && state.songInfo?.uriString == uriString
                     state.copy(
-                        isEditing = keepDraft,
+                        isEditing = keepDraft || draft != null,
                         songInfo = SongInfo(
                             uriString = uriString,
                             tagData = audioTagData
@@ -236,7 +255,7 @@ class EditMetadataViewModel(
                             ".",
                             missingDelimiterValue = displayFileName
                         ),
-                        editingTagData = if (keepDraft) state.editingTagData else audioTagData,
+                        editingTagData = if (keepDraft) state.editingTagData else draft ?: audioTagData,
                         picture = if (keepDraft) state.picture else displayPicture,
                         originalCover = if (keepDraft) state.originalCover else displayCover,
                         coverUri = if (keepDraft) state.coverUri else displayCover
@@ -264,6 +283,11 @@ class EditMetadataViewModel(
                 isEditing = true
             )
         }
+        clearReplacedLyrics()
+    }
+
+    private fun clearReplacedLyrics() {
+        if (adjustedLyrics?.text != uiState.value.editingTagData?.lyrics) adjustedLyrics = null
     }
 
     fun updateCustomFieldValue(key: String, value: String) {
@@ -332,59 +356,38 @@ class EditMetadataViewModel(
     }
 
     private fun normalizeCustomTagKey(input: String): String? = CustomTagKey.normalize(input)
-    /**
-     * 打开弹窗前准备：拍快照，并重置累计偏移量
-     */
-    fun prepareLyricsOffset() {
-        preOffsetLyrics = _uiState.value.editingTagData?.lyrics
-        _currentShiftOffset.value = 0L
-    }
 
-    /**
-     * 应用绝对偏移量（相对于快照）
-     */
-    fun applyLyricsOffset(totalOffset: Long) {
-        val originalLyrics = preOffsetLyrics ?: return
-
-        _currentShiftOffset.value = totalOffset
-
-        // 始终基于 originalLyrics 快照偏移，避免来回计算导致精度丢失或触底失真
-        val shiftedLyrics = LyricsTextTransform.shiftOffset(originalLyrics, totalOffset)
-
-        _uiState.update { state ->
-            state.copy(
-                editingTagData = state.editingTagData?.copy(lyrics = shiftedLyrics),
-                isEditing = true
-            )
+    internal fun lyricsAudition(fromSheet: Boolean): LyricsAudition.Editor? {
+        val uri = loadedSongUri ?: return null
+        val version = lyricsEditVersion
+        fun canEdit() = version == lyricsEditVersion && uri == currentSongUri && viewModelScope.isActive &&
+            editorFields.value.canEditLyrics && uiState.value.canAdjustLyrics
+        if (!canEdit()) return null
+        val draft = uiState.value.editingTagData?.lyrics.orEmpty()
+        val initial = adjustedLyrics?.takeIf { it.text == draft } ?: LyricsPreviewSnapshot(draft)
+        return LyricsAudition.Editor(initial, fromSheet, isCurrent = { canEdit() }) { expected, result ->
+            if (uiState.value.editingTagData?.lyrics != expected) {
+                false
+            } else {
+                if (result.text != expected) updateTag { copy(lyrics = result.text) }
+                adjustedLyrics = result.takeUnless { it.offsetMs == 0L }
+                true
+            }
         }
     }
+
     fun updateMetadataFromSearchResult(result: LyricsSearchResult) {
+        val fields = result.normalizedFields()
         val appliesCover = result.applyTargets.isEmpty() || MetadataFieldTarget.COVER in result.applyTargets
-        if (appliesCover && !result.normalizedFields()["cover_url"].isNullOrBlank()) {
+        if (appliesCover && !fields["cover_url"].isNullOrBlank()) {
             pictures.beginCoverEdit()
         }
         _uiState.update { state ->
             val current = state.editingTagData ?: AudioTagData()
 
-            val renderConfig = lyricRenderConfig.value
-            val fieldProcessor = PluginFieldPostProcessor(
-                GlobalFieldProcessSettings(
-                    scriptConversion = renderConfig?.conversionMode ?: ConversionMode.NONE,
-                    removeEmptyLines = renderConfig?.removeEmptyLines ?: SettingsDefaults.REMOVE_EMPTY_LINES
-                )
-            )
-            val rawFields = result.normalizedFields() +
-                    result.lyrics?.takeIf { it.isNotBlank() }?.let { mapOf("lyrics" to it) }.orEmpty()
-            val processedFields = fieldProcessor.processFields(
-                pluginId = result.pluginId,
-                fields = rawFields.sanitizeStandardFields(),
-                config = defaultPluginFieldProcessConfig(result.pluginId),
-                fieldDefinitions = emptyList(),
-                writeRules = emptyList()
-            )
             val applyTargets = when {
                 result.applyTargets.isNotEmpty() -> result.applyTargets
-                else -> processedFields.keys
+                else -> fields.keys
                     .mapNotNull { key -> StandardPluginField.fromKey(key)?.target }
                     .toSet()
             }
@@ -393,7 +396,7 @@ class EditMetadataViewModel(
             )
             val applied = SearchResultApplier.applyFields(
                 current = current,
-                fields = processedFields,
+                fields = fields,
                 policy = applyPolicy
             )
             val nextCoverUri = if (applyPolicy.modeOf(MetadataFieldTarget.COVER) != MetadataWriteMode.DISABLED) {
@@ -409,6 +412,7 @@ class EditMetadataViewModel(
                 coverUri = nextCoverUri
             )
         }
+        clearReplacedLyrics()
     }
     /**
      * 保存元数据
@@ -441,22 +445,24 @@ class EditMetadataViewModel(
         val original = state.originalTagData ?: return
         val editingTagData = state.editingTagData ?: return
 
-        if (_uiState.value.isSaving) return
+        if (state.isSaving) return
         if (saveAttemptUri != uriString) saveAttempt = 0
         saveAttemptUri = uriString
         val attempt = ++saveAttempt
 
+        // 保存已截取草稿。即使回读的歌词未变，之前的试听也不能再回填。
+        lyricsEditVersion++
+        offsetEditor = null
+        _uiState.update {
+            it.copy(
+                isSaving = true,
+                saveSuccess = null,
+                permissionIntentSender = null,
+                saveFailureMessage = null,
+                saveFailureLogText = null
+            )
+        }
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isSaving = true,
-                    saveSuccess = null,
-                    permissionIntentSender = null,
-                    saveFailureMessage = null,
-                    saveFailureLogText = null
-                )
-            }
-
             try {
                 appLogRepository.recordOperation(AppLogType.METADATA, TAG, "Editor save attempt",
                     "uri=$uriString\nattempt=$attempt\nafterPermission=$afterPermission", uriString)
@@ -470,6 +476,7 @@ class EditMetadataViewModel(
                 when (saveResult) {
                     is SaveAudioTagsResult.Success -> {
                         saveAttempt = 0
+                        adjustedLyrics = null
                         val savedTagData = saveResult.tagData
                         val savedDisplayPicture = savedTagData.pictures.frontCoverOrFallback()
                         val savedDisplayCover = savedDisplayPicture?.data
@@ -892,10 +899,12 @@ class EditMetadataViewModel(
     }
 
     fun processLyrics(options: LyricsProcessingOptions) {
-        val currentLyrics = _uiState.value.editingTagData?.lyrics ?: return
-        if (currentLyrics.isBlank()) return
+        val tag = _uiState.value.editingTagData ?: return
+        val currentLyrics = tag.lyrics?.takeIf { it.isNotBlank() } ?: return
 
-        viewModelScope.launch {
+        // Repeated submissions target the same draft. Only the latest one may write back.
+        lyricsProcessingJob?.cancel()
+        lyricsProcessingJob = viewModelScope.launch {
             try {
                 val tagLineKeywords = if (options.removeTagLines) {
                     settingsRepository.lyricsTagLineKeywords.first()
@@ -903,22 +912,34 @@ class EditMetadataViewModel(
                     emptyList()
                 }
                 val effectiveOptions = options.copy(tagLineKeywords = tagLineKeywords)
-                val processed = withContext(Dispatchers.Default) {
-                    LyricsProcessor.process(currentLyrics, effectiveOptions)
+                val processed = withContext(lyricsDispatcher) {
+                    val context = currentCoroutineContext()
+                    val activeReadings = LyricsReadingProvider { language, text, overrides ->
+                        context.ensureActive()
+                        readings.annotate(language, text, overrides)
+                    }
+                    LyricsProcessor.process(currentLyrics, effectiveOptions, readings = activeReadings, songLanguage = tag.language)
                 }
-                val converted = when (processed) {
-                    is LyricsProcessingResult.Changed -> processed.text
-                    LyricsProcessingResult.Empty,
-                    LyricsProcessingResult.Unchanged,
-                    is LyricsProcessingResult.Unsupported -> return@launch
+                // Ignore late results after the draft has changed.
+                if (_uiState.value.editingTagData?.lyrics != currentLyrics) return@launch
+                if (processed is LyricsProcessingResult.Changed) {
+                    updateTag { copy(lyrics = processed.text) }
                 }
-
-                // 处理期间用户可能已经改了歌词，此时不覆盖。
-                if (_uiState.value.editingTagData?.lyrics == currentLyrics) {
-                    updateTag { copy(lyrics = converted) }
+                if (options.annotation.enabled) {
+                    val message = when (processed) {
+                        is LyricsProcessingResult.Changed -> R.string.annotation_generated
+                        LyricsProcessingResult.Unchanged -> if (options.annotation.policy == AnnotationPolicy.REPLACE) {
+                            R.string.annotation_unchanged
+                        } else R.string.annotation_kept
+                        LyricsProcessingResult.Empty, is LyricsProcessingResult.Unsupported -> R.string.annotation_failed
+                    }
+                    _uiState.update { it.copy(annotationMessage = message) }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                if (options.annotation.enabled) {
+                    _uiState.update { it.copy(annotationMessage = R.string.annotation_failed) }
+                }
                 Log.e(TAG, "歌词处理失败", e)
                 recordMetadataException(
                     message = "Failed to process lyrics",
@@ -929,12 +950,11 @@ class EditMetadataViewModel(
         }
     }
 
-    fun clearImportLyricsStatus() {
-        _uiState.update { it.copy(importLyricsResult = null) }
+    fun clearAnnotationMessage() {
+        _uiState.update { it.copy(annotationMessage = null) }
     }
 
-    fun play(context: Context) {
-        val uriStr = currentSong?.uri ?: currentSongUri ?: return
-        viewModelScope.launch { externalPlayerLauncher.launch(context, uriStr.toUri()) }
+    fun clearImportLyricsStatus() {
+        _uiState.update { it.copy(importLyricsResult = null) }
     }
 }

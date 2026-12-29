@@ -120,21 +120,16 @@ interface LibraryIndexDao {
     """)
     fun observeArtistById(artistId: Long): Flow<ArtistEntity?>
 
-    @Query("""
-        SELECT
-            ars.artistId AS artistId,
-            s.uri AS uri,
-            s.fileLastModified AS lastModified
-        FROM artist_song AS ars
-        INNER JOIN songs AS s ON s.id = ars.songId
-        INNER JOIN folders AS f ON f.id = s.folderId
-        WHERE f.isIgnored = 0
-        ORDER BY ars.artistId ASC,
-            s.album ASC, COALESCE(s.discNumber, 0) ASC,
-            CAST(NULLIF(s.trackerNumber, '') AS INTEGER) ASC,
-            s.titleSortKey ASC, s.fileName ASC
-    """)
+    @Query("$ARTIST_COVER_CANDIDATES ORDER BY ars.artistId ASC, $ARTIST_SONG_ORDER")
     suspend fun getArtistCoverCandidates(): List<ArtistCoverCandidateRow>
+
+    // 专辑只限定参与艺术家，海报可能嵌在这些艺术家的其他专辑中。
+    @Query("""
+        $ARTIST_COVER_CANDIDATES
+          AND ars.artistId IN ($ALBUM_ARTIST_IDS)
+        ORDER BY ars.artistId ASC, $ARTIST_SONG_ORDER
+    """)
+    suspend fun getArtistCoverCandidatesByAlbumId(albumId: Long): List<ArtistCoverCandidateRow>
 
     @Query("""
         SELECT $SONG_LIST_COLUMNS
@@ -143,9 +138,7 @@ interface LibraryIndexDao {
         INNER JOIN folders AS f ON s.folderId = f.id
         WHERE ars.artistId = :artistId
           AND f.isIgnored = 0
-        ORDER BY s.album ASC, COALESCE(s.discNumber, 0) ASC,
-            CAST(NULLIF(s.trackerNumber, '') AS INTEGER) ASC,
-            s.titleSortKey ASC, s.fileName ASC
+        ORDER BY $ARTIST_SONG_ORDER
     """)
     suspend fun getSongsByArtistId(artistId: Long): List<SongListRow>
 
@@ -168,6 +161,13 @@ interface LibraryIndexDao {
         ORDER BY sortKey ASC, name ASC
     """)
     suspend fun getAlbums(): List<AlbumEntity>
+
+    @Query("""
+        SELECT * FROM artists
+        WHERE id IN ($ALBUM_ARTIST_IDS)
+        ORDER BY sortKey ASC, name ASC
+    """)
+    suspend fun getArtistsByAlbumId(albumId: Long): List<ArtistEntity>
 
     @Query("SELECT * FROM albums WHERE id = :albumId LIMIT 1")
     fun observeAlbumById(albumId: Long): Flow<AlbumEntity?>
@@ -206,6 +206,29 @@ interface LibraryIndexDao {
     suspend fun searchAlbums(query: String): List<AlbumEntity>
 }
 
+private const val ALBUM_ARTIST_IDS = """
+    SELECT ars.artistId
+    FROM album_song AS als
+    INNER JOIN artist_song AS ars ON ars.songId = als.songId
+    INNER JOIN songs AS s ON s.id = als.songId
+    INNER JOIN folders AS f ON f.id = s.folderId
+    WHERE als.albumId = :albumId AND f.isIgnored = 0
+"""
+
+// 按候选歌曲的目录 ID 检查可见性，避免专辑查询从所有非忽略目录遍历曲库。
+private const val ARTIST_COVER_CANDIDATES = """
+    SELECT ars.artistId AS artistId, s.uri AS uri, s.fileLastModified AS lastModified
+    FROM artist_song AS ars
+    INNER JOIN songs AS s ON s.id = ars.songId
+    WHERE EXISTS (SELECT 1 FROM folders AS f WHERE f.id = s.folderId AND f.isIgnored = 0)
+"""
+
+private const val ARTIST_SONG_ORDER = """
+    s.album ASC, COALESCE(s.discNumber, 0) ASC,
+    CAST(NULLIF(s.trackerNumber, '') AS INTEGER) ASC,
+    s.titleSortKey ASC, s.fileName ASC
+"""
+
 private const val REFRESH_ARTIST_STATS = """
     UPDATE artists
     SET
@@ -239,9 +262,7 @@ private const val REFRESH_ARTIST_COVERS = """
             INNER JOIN folders AS f ON f.id = s.folderId
             WHERE ars.artistId = artists.id
               AND f.isIgnored = 0
-            ORDER BY s.album ASC, COALESCE(s.discNumber, 0) ASC,
-                CAST(NULLIF(s.trackerNumber, '') AS INTEGER) ASC,
-                s.titleSortKey ASC, s.fileName ASC
+            ORDER BY $ARTIST_SONG_ORDER
             LIMIT 1
         ),
         coverSongLastModified = COALESCE((
@@ -251,9 +272,7 @@ private const val REFRESH_ARTIST_COVERS = """
             INNER JOIN folders AS f ON f.id = s.folderId
             WHERE ars.artistId = artists.id
               AND f.isIgnored = 0
-            ORDER BY s.album ASC, COALESCE(s.discNumber, 0) ASC,
-                CAST(NULLIF(s.trackerNumber, '') AS INTEGER) ASC,
-                s.titleSortKey ASC, s.fileName ASC
+            ORDER BY $ARTIST_SONG_ORDER
             LIMIT 1
         ), 0)
 """

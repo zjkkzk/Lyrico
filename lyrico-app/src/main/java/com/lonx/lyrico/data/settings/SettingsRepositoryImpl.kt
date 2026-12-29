@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lonx.lyrico.data.batch.BatchMatchConfig
 import com.lonx.lyrico.data.batch.BatchMatchConfigDefaults
 import com.lonx.lyrico.data.log.LogRetentionOption
+import com.lonx.lyrico.data.lyrics.AnnotationOptions
 import com.lonx.lyrico.data.lyrics.LyricsFormat
 import com.lonx.lyrico.data.lyrics.LyricsLineTrack
 import com.lonx.lyrico.data.lyrics.LyricsProcessingOptions
@@ -136,18 +137,21 @@ class SettingsRepositoryImpl(
 
     private val artistPosterFoldersKey = stringPreferencesKey("artist_poster_folders")
     private val artistPosterRevisionKey = longPreferencesKey("artist_poster_revision")
-    override val artistPosterRevision: Flow<Long> = context.settingsDataStore.data.map {
-        it[artistPosterRevisionKey] ?: 0L
-    }
+    // 同一份偏好快照决定海报请求的目录和缓存版本。首个快照到达前不使用临时请求。
+    override val artistPosterSettings: StateFlow<ArtistPosterSettings?> = context.settingsDataStore.data
+        .distinctUntilChangedBy { it[artistPosterFoldersKey] to it[artistPosterRevisionKey] }
+        .map { ArtistPosterSettings(decodeArtistPosterFolder(it[artistPosterFoldersKey]), it[artistPosterRevisionKey] ?: 0L) }
+        .stateIn(appScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
     override suspend fun refreshArtistPosters() {
         context.settingsDataStore.edit {
             it[artistPosterRevisionKey] = (it[artistPosterRevisionKey] ?: 0L) + 1L
         }
     }
-    override val artistPosterFolder: Flow<String?> = context.settingsDataStore.data.map {
-        decodeArtistPosterFolder(it[artistPosterFoldersKey])
-    }
+    // 写入、导出前的 first() 需要直接读取最新目录。
+    override val artistPosterFolder: Flow<String?> = context.settingsDataStore.data
+        .distinctUntilChangedBy { it[artistPosterFoldersKey] }
+        .map { decodeArtistPosterFolder(it[artistPosterFoldersKey]) }
 
     override suspend fun setArtistPosterFolder(uri: String) {
         context.settingsDataStore.edit {
@@ -414,6 +418,11 @@ class SettingsRepositoryImpl(
         get() = context.settingsDataStore.data.map { preferences ->
             jsonFormatter.decodeLyricsTagLineKeywords(preferences[SettingsPreferenceKeys.LYRICS_TAG_LINE_KEYWORDS])
         }
+
+    override val annotationOptions = context.settingsDataStore.data
+        .distinctUntilChangedBy { it[SettingsPreferenceKeys.ANNOTATION_OPTIONS] }
+        .map { jsonFormatter.decodeAnnotationOptions(it[SettingsPreferenceKeys.ANNOTATION_OPTIONS]) }
+
     override val logRetentionOption: Flow<LogRetentionOption>
         get() = context.settingsDataStore.data.map { preferences ->
             val optionName = preferences[SettingsPreferenceKeys.LOG_RETENTION_OPTION]
@@ -460,11 +469,12 @@ class SettingsRepositoryImpl(
         }
 
     override val lyricRenderConfigFlow =
-        combine(baseConfigFlow, extraConfigFlow) { base, extra ->
+        combine(baseConfigFlow, extraConfigFlow, annotationOptions) { base, extra, annotation ->
             base.copy(
                 onlyTranslationIfAvailable = extra.first,
                 removeEmptyLines = extra.second,
-                conversionMode = extra.third
+                conversionMode = extra.third,
+                annotation = annotation
             )
         }
 
@@ -691,6 +701,13 @@ class SettingsRepositoryImpl(
         }
     }
 
+    override suspend fun updateAnnotationOptions(transform: (AnnotationOptions) -> AnnotationOptions) {
+        context.settingsDataStore.edit { preferences ->
+            val current = jsonFormatter.decodeAnnotationOptions(preferences[SettingsPreferenceKeys.ANNOTATION_OPTIONS])
+            preferences[SettingsPreferenceKeys.ANNOTATION_OPTIONS] = jsonFormatter.encodeAnnotationOptions(transform(current))
+        }
+    }
+
     override suspend fun saveLogRetentionOption(option: LogRetentionOption) {
         context.settingsDataStore.edit { preferences ->
             preferences[SettingsPreferenceKeys.LOG_RETENTION_OPTION] = option.name
@@ -722,7 +739,8 @@ class SettingsRepositoryImpl(
             showTranslation = showTranslation,
             lineOrder = decodeLyricLineOrder(prefs[SettingsPreferenceKeys.LYRIC_LINE_ORDER]),
             onlyTranslationIfAvailable = onlyTranslationIfAvailable,
-            conversionMode = conversionMode
+            conversionMode = conversionMode,
+            annotation = jsonFormatter.decodeAnnotationOptions(prefs[SettingsPreferenceKeys.ANNOTATION_OPTIONS])
         )
     }
 

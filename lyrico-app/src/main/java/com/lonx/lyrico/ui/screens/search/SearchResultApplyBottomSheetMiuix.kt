@@ -55,7 +55,7 @@ internal fun SearchResultApplyActionsMiuix(
     supportsLyrics: Boolean,
     loading: Boolean,
     hasSong: Boolean,
-    hasSelection: Boolean,
+    canApply: Boolean,
     onToggleAll: () -> Unit,
     onApplyLyrics: () -> Unit,
     onApply: () -> Unit
@@ -79,26 +79,10 @@ internal fun SearchResultApplyActionsMiuix(
                 } else null,
                 onClick = onApplyLyrics, style = style
             )
-            PillButton(stringResource(R.string.apply_action), enabled = hasSong && hasSelection,
+            PillButton(stringResource(R.string.apply_action), enabled = canApply,
                 onClick = onApply, style = style)
         }
     )
-}
-
-@Composable
-internal fun ApplySheetPillTabsMiuix(selectedTabIndex: Int, onTabSelected: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(stringResource(R.string.search_apply_tab_metadata), stringResource(R.string.label_lyrics))
-            .forEachIndexed { index, label ->
-                PillButton(
-                    text = label, selected = index == selectedTabIndex, onClick = { onTabSelected(index) },
-                    style = PillButtonDefaults.style(PillButtonSize.Medium).copy(
-                        textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                        selectedTextStyle = MiuixTheme.textStyles.body2.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    )
-                )
-            }
-    }
 }
 
 @Composable
@@ -141,7 +125,9 @@ internal fun SearchResultApplyLyricsPageMiuix(
                 Text(option?.value ?: stringResource(R.string.lyrics_empty), style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onOpenLyricsConfig) { Icon(LucideIcons.Settings, null) }
+            IconButton(onClick = onOpenLyricsConfig) {
+                Icon(LucideIcons.Settings, stringResource(R.string.search_settings))
+            }
             Checkbox(state = if (selected && option?.enabled == true) ToggleableState.On else ToggleableState.Off,
                 onClick = { if (option?.enabled == true) onSelectedChange(!selected) })
         }

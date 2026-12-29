@@ -78,6 +78,7 @@ android {
     }
 
     androidResources {
+        noCompress += "lpd.xz"
         localeFilters += listOf("en", "zh-rCN", "zh-rTW", "zh-rHK")
     }
 
@@ -174,6 +175,7 @@ dependencies {
     implementation(libs.miuix.glass)
     // Project Modules
     implementation(project(":lyrico-audiotag"))
+    implementation(project(":lyrico-phonetics"))
 
     // network
     implementation(libs.okhttp)
@@ -188,7 +190,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.compose.destinations.core)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
     implementation(libs.miuix.preference.android)
     implementation(libs.miuix.ui.android)
     implementation(libs.coil.compose)
@@ -196,10 +200,11 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.reorderable)
     implementation(libs.compose.markdown)
-    implementation(libs.lazycolumnscrollbar)
     // AndroidX
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.room.runtime)
@@ -216,7 +221,6 @@ dependencies {
     implementation(libs.opencc4j)
     implementation(libs.aboutlibraries.compose.core)
     // KSP
-    ksp(libs.compose.destinations.ksp)
     ksp(libs.androidx.room.compiler)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -58,6 +58,10 @@
     <string name="search_field_preview">%1$s：%2$s</string>
 
     <!-- 一般 -->
+    <string name="audio_access_denied">未授予音訊權限，無法掃描和管理本機音樂</string>
+    <string name="notification_access_denied">未授予通知權限，可能無法收到通知</string>
+    <string name="external_audio_temporary_access">未授予音訊權限，正嘗試使用分享應用程式提供的暫時授權</string>
+    <string name="app_settings_unavailable">無法開啟應用程式設定</string>
     <string name="settings_title">設定</string>
     <string name="cancel">取消</string>
     <string name="confirm">確定</string>
@@ -120,7 +124,7 @@
     <string name="lyric_line_romanization">音譯</string>
     <string name="lyric_line_translation">翻譯</string>
     <string name="roma">音譯</string>
-    <string name="roma_hint">歌詞中包含音譯</string>
+    <string name="roma_hint">保留歌詞來源提供的音譯行</string>
     <string name="translation">翻譯</string>
     <string name="translation_hint">歌詞中包含翻譯</string>
 
@@ -372,7 +376,6 @@
 
     <!-- 歌曲選單 -->
     <string name="menu_action_play">播放音樂</string>
-    <string name="menu_action_play_sub">使用外部播放器播放音訊</string>
     <string name="menu_action_info">歌曲資訊</string>
     <string name="menu_action_share">分享歌曲</string>
     <string name="menu_action_delete">刪除歌曲</string>
@@ -388,6 +391,10 @@
     <string name="album_delete_success">已刪除 %1$d / %2$d 首歌</string>
     <string name="dialog_rename_title">重新命名</string>
     <string name="msg_copied_to_clipboard">已複製到剪貼簿</string>
+    <plurals name="message_pending_count">
+        <item quantity="other">還有 %1$d 則待處理</item>
+    </plurals>
+    <string name="message_collapse">收起待處理訊息</string>
 
     <string name="dialog_action_go_update">更新</string>
     <string name="dialog_title_update_available">發現新版本：%s</string>
@@ -615,6 +622,9 @@
     <string name="non_lyrics_cleanup_delete_rule_message">刪除“%1$s”？</string>
     <string name="label_plain_lyrics">純文字歌詞</string>
     <string name="action_view_plain_lyrics">檢視純文字歌詞</string>
+    <string name="lyrics_preview_pause">暫停</string>
+    <string name="lyrics_preview_position">播放進度</string>
+    <string name="lyrics_preview_playback_error">無法播放這首歌</string>
     <string name="action_batch_convert_lyrics_format">格式化歌詞</string>
     <string name="action_batch_export_lyrics">匯出歌詞</string>
     <string name="action_batch_export_cover">匯出封面</string>
@@ -777,6 +787,9 @@
     <string name="empty_songs_title">尚無歌曲</string>
     <string name="empty_library_index_summary">音樂庫中尚無可顯示的歌曲</string>
     <string name="artist_tab_songs">歌曲</string>
+    <string name="album_participating_artists">參與演出者</string>
+    <string name="album_disc_title">第 %1$d 張光碟</string>
+    <string name="album_disc_unspecified">未標示碟號</string>
     <string name="artist_tab_albums">專輯</string>
     <string name="song_count">%1$d 首</string>
     <string name="album_count">%1$d 張專輯</string>
@@ -932,7 +945,7 @@
     <string name="plugin_online_fetch">取得</string>
     <string name="plugin_update">更新</string>
     <string name="plugin_online_installing">安裝中</string>
-    <string name="plugin_online_retry">重試</string>
+    <string name="action_retry">重試</string>
     <string name="plugin_online_incompatible">外掛與目前應用程式不相容</string>
     <string name="plugin_check_updates">檢查更新</string>
     <string name="plugin_check_latest">未發現更新</string>
@@ -1027,6 +1040,9 @@
     <string name="image_viewer_view">查看大圖</string>
     <string name="custom_tag_display_name">名稱（可選）</string>
     <string name="custom_tag_edit_name">修改名稱</string>
+    <string name="miuix_glass">液態玻璃</string>
+    <string name="expand_navigation_rail">展開導覽側欄</string>
+    <string name="collapse_navigation_rail">收合導覽側欄</string>
     <string name="top_bar_effect">頂欄效果</string>
     <string name="bottom_bar_style">底欄樣式</string>
     <string name="floating_bar_effect">懸浮底欄效果</string>

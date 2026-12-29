@@ -42,10 +42,11 @@ fun CoverImage(
     contentScale: ContentScale = ContentScale.Crop,
     previewEnabled: Boolean = false,
     onClick: (() -> Unit)? = null,
-    onClickLabel: String? = null
+    onClickLabel: String? = null,
+    placeholder: (@Composable () -> Unit)? = null,
 ) {
     val posterSource = rememberArtistPosterSource(enabled = artistName != null)
-    val hasSource = (!uri.isNullOrBlank() && uri != "0") || artistName != null
+    val hasSource = if (artistName != null) posterSource != null else !uri.isNullOrBlank() && uri != "0"
     val request = remember(
         uri,
         lastModified,
@@ -64,8 +65,8 @@ fun CoverImage(
             fallbackToAny = fallbackToAny,
             candidates = candidates,
             artistName = artistName,
-            artistPosterFolders = listOfNotNull(posterSource.folder),
-            artistPosterRevision = posterSource.revision
+            artistPosterFolders = listOfNotNull(posterSource?.folder),
+            artistPosterRevision = posterSource?.revision ?: 0L
         )
     }
     // An artist without embedded artwork and without a matching poster has nothing to show,
@@ -82,13 +83,17 @@ fun CoverImage(
         contentAlignment = Alignment.Center
     ) {
         if (!hasSource || loadFailed) {
-            Icon(
-                imageVector = LucideIcons.Image,
-                contentDescription = contentDescription,
-                tint = if (salt) LyricoColors.coverPlaceholderIcon
-                else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(26.dp)
-            )
+            if (placeholder != null) {
+                placeholder()
+            } else {
+                Icon(
+                    imageVector = LucideIcons.Image,
+                    contentDescription = contentDescription,
+                    tint = if (salt) LyricoColors.coverPlaceholderIcon
+                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
         if (hasSource) {
             PreviewableImage(

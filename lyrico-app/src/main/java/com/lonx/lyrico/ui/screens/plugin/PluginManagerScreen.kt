@@ -5,7 +5,6 @@
 package com.lonx.lyrico.ui.screens.plugin
 
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,42 +59,13 @@ import com.lonx.lyrico.ui.components.plugin.PluginImportResult
 import com.lonx.lyrico.ui.components.plugin.PluginUpdateSheet
 import com.lonx.lyrico.ui.components.scaffold.PageScaffold
 import com.lonx.lyrico.ui.components.sheet.YesNoBottomSheet
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.PluginConfigDestination
 import com.lonx.lyrico.ui.screens.settings.Setting
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.PluginConfigDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-
-@Composable
-private fun PluginMessage.localizedText(): String = when (this) {
-    is PluginMessage.UpdateResult -> if (error == null)
-        stringResource(R.string.plugin_update_succeeded, name, version)
-    else stringResource(R.string.plugin_update_failed, name, error)
-    is PluginMessage.UpdateCheck -> when {
-        failures > 0 -> stringResource(R.string.plugin_check_failed, failures)
-        count > 0 -> stringResource(R.string.plugin_check_available, count)
-        else -> stringResource(R.string.plugin_check_latest)
-    }
-    is PluginMessage.Failure -> stringResource(R.string.plugin_action_failed, reason)
-    is PluginMessage.Status -> stringResource(when (this) {
-        PluginMessage.Status.PACKAGE_SCANNED -> R.string.plugin_action_scanned
-        PluginMessage.Status.INSTALLED -> R.string.plugin_action_imported
-        PluginMessage.Status.DELETED -> R.string.plugin_action_deleted
-        PluginMessage.Status.NAME_SAVED -> R.string.plugin_action_name_saved
-        PluginMessage.Status.NO_PENDING_IMPORT -> R.string.plugin_action_no_pending
-        PluginMessage.Status.NO_SELECTION -> R.string.plugin_action_no_selection
-        PluginMessage.Status.BUSY -> R.string.plugin_action_busy
-        PluginMessage.Status.WORKING -> R.string.plugin_action_working
-        PluginMessage.Status.TIMED_OUT -> R.string.plugin_action_timeout
-        PluginMessage.Status.CANNOT_OPEN_FILE -> R.string.plugin_action_cannot_open
-        PluginMessage.Status.NO_INSTALLABLE_PLUGIN -> R.string.plugin_action_none_installable
-        PluginMessage.Status.CATALOG_CHANGED -> R.string.plugin_catalog_changed
-    })
-}
 
 private enum class PluginTypeTab(
     val sourceType: PluginSourceType,
@@ -107,9 +77,8 @@ private enum class PluginTypeTab(
 }
 
 @Composable
-@Destination<RootGraph>(route = "plugin_manager")
-fun PluginManagerScreen(
-    navigator: DestinationsNavigator,
+internal fun PluginManagerScreen(
+    navigator: AppNavigator,
     target: String? = null,
 ) {
     val viewModel: PluginViewModel = koinViewModel()
@@ -175,12 +144,7 @@ fun PluginManagerScreen(
     ) { uri ->
         uri?.let { viewModel.importPlugin(context, it) }
     }
-    val operationMessage = uiState.message?.localizedText()
-    LaunchedEffect(uiState.messageVersion) {
-        operationMessage?.takeIf { it.isNotBlank() }?.let { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
+    PluginMessages(uiState, viewModel::consumeMessage)
     var showUninstallDialog by rememberSaveable { mutableStateOf(false) }
     var pendingUninstallPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var showRenameDialog by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +174,7 @@ fun PluginManagerScreen(
 
     PageScaffold(
         title = stringResource(id = R.string.plugin_manager_title),
-        onBack = { navigator.navigateUp() },
+        onBack = { navigator.back() },
         actions = {
             PluginManagerCompactActionSalt(compactMode, toggleCompactMode)
             PluginImportMenu(
@@ -222,7 +186,7 @@ fun PluginManagerScreen(
         },
         miuixTopBar = {
             PluginManagerTopBarMiuix(compactMode, uiState.isBusy, toggleCompactMode,
-                { navigator.navigateUp() }, { importLauncher.launch(arrayOf("*/*")) }, { showOnline = true },
+                { navigator.back() }, { importLauncher.launch(arrayOf("*/*")) }, { showOnline = true },
                 viewModel::checkPluginUpdates, topAppBarScrollBehavior)
         }
     ) { paddingValues ->
@@ -415,7 +379,7 @@ fun PluginManagerScreen(
         },
         confirmText = stringResource(when {
             uiState.importComplete -> R.string.plugin_import_done
-            uiState.importResult?.failed?.isNotEmpty() == true -> R.string.plugin_online_retry
+            uiState.importResult?.failed?.isNotEmpty() == true -> R.string.action_retry
             else -> R.string.plugin_import_install
         }),
         confirmEnabled = !uiState.isBusy && (uiState.importComplete || uiState.selectedImportRoots.isNotEmpty()),

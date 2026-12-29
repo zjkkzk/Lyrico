@@ -11,26 +11,25 @@ import com.lonx.lyrico.data.log.AppLogType
 import com.lonx.lyrico.data.lyrics.LyricsFormat
 import com.lonx.lyrico.data.lyrics.LyricsLineTrack
 import com.lonx.lyrico.data.lyrics.LyricsRenderConfig
-import com.lonx.lyrico.data.lyrics.LyricsResult
 import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.metadata.StandardPluginField
 import com.lonx.lyrico.data.plugin.GlobalFieldProcessSettings
 import com.lonx.lyrico.data.plugin.PluginCapability
-import com.lonx.lyrico.data.plugin.PluginSourceType
 import com.lonx.lyrico.data.plugin.defaultPluginFieldProcessConfig
 import com.lonx.lyrico.data.settings.SettingsRepository
 import com.lonx.lyrico.data.song.search.SearchSource
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import com.lonx.lyrico.data.song.search.SongSearchResult
 import com.lonx.lyrico.data.text.ConversionMode
-import com.lonx.lyrico.domain.lyrics.LyricsRenderer
 import com.lonx.lyrico.domain.plugin.PluginFieldPostProcessor
 import com.lonx.lyrico.plugin.source.SearchSourceConfigApplier
-import com.lonx.lyrico.plugin.source.SearchSourceProvider
 import com.lonx.lyrico.ui.UiMessage
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,18 +41,26 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * 歌词 UI 状态
- */
-data class LyricsUiState(
-    val song: SongSearchResult? = null,
-    val lyricsResult: LyricsResult? = null,
-    val content: String? = null,
-    val isLoading: Boolean = false,
-    val error: UiMessage? = null
-)
+internal fun SongSearchResult.processMetadata(processor: PluginFieldPostProcessor): SongSearchResult {
+    val raw = normalizedFields()
+    val lyricsKey = StandardPluginField.LYRICS.key
+    val processed = processor.processFields(
+        pluginId = pluginId,
+        fields = raw - lyricsKey,
+        config = defaultPluginFieldProcessConfig(pluginId),
+        fieldDefinitions = emptyList(),
+        writeRules = emptyList()
+    )
+    return copy(
+        title = processed["title"] ?: title,
+        artist = processed["artist"] ?: artist,
+        album = processed["album"] ?: album,
+        // 预览配置可以在搜索后修改，缓存中始终保留来源歌词。
+        fields = raw[lyricsKey]?.let { processed + (lyricsKey to it) } ?: processed
+    )
+}
+
 /**
  * 搜索 UI 状态
  */
@@ -105,13 +112,14 @@ private data class CachedSearchResults(
 )
 
 class SearchViewModel(
-    private val searchSourceProvider: SearchSourceProvider,
+    metadataSources: Flow<List<SearchSource>>,
     private val settingsRepository: SettingsRepository,
     searchSourceConfigApplier: SearchSourceConfigApplier,
     private val appLogRepository: AppLogRepository,
     private val appScope: CoroutineScope,
     editFieldConfigRepository: EditFieldConfigRepository,
 ) : ViewModel() {
+    internal val candidatePreview = CandidatePreview(viewModelScope)
 
     val visibleResultTargets: StateFlow<Set<MetadataFieldTarget>?> =
         editFieldConfigRepository.configFlow.map { config ->
@@ -141,21 +149,6 @@ class SearchViewModel(
                 SharingStarted.WhileSubscribed(5000),
                 null
             )
-    private val renderedLyricsFlow =
-        combine(
-            lyricsState,
-            lyricConfigFlow.filterNotNull()
-        ) { lyricsState, config ->
-
-            val raw = lyricsState.lyricsResult
-            val pluginId = lyricsState.song?.pluginId
-
-            val rendered = if (raw != null) {
-                LyricsRenderer.render(result = raw, config = config)
-            } else null
-
-            lyricsState.copy(content = rendered)
-        }
     private val searchConfigFlow =
         settingsRepository.searchConfigFlow
             .stateIn(
@@ -163,12 +156,11 @@ class SearchViewModel(
                 SharingStarted.WhileSubscribed(5000),
                 null
             )
-    private val allSourcesFlow =
-        searchSourceProvider.observeSources(PluginSourceType.METADATA).stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            null
-        )
+    private val allSourcesFlow = metadataSources.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        null
+    )
 
     init {
         viewModelScope.launch { _uncheckedResultFields.value = settingsRepository.uncheckedSearchResultFields.first() }
@@ -179,10 +171,10 @@ class SearchViewModel(
         combine(
             searchState,
             searchConfigFlow,
-            renderedLyricsFlow,
+            lyricsState,
             selectedSourceId,
             allSourcesFlow.filterNotNull()
-        ) { search, searchConfig, renderedLyrics, selectedId, allSources ->
+        ) { search, searchConfig, lyrics, selectedId, allSources ->
 
             val sourceImpls = getSearchSources(searchConfig, allSources)
             val filteredSources = sourceImpls.map { it.toUiModel() }
@@ -205,7 +197,7 @@ class SearchViewModel(
                 availableSources = filteredSources,
                 selectedSearchSource = selectedSource,
 
-                lyricsState = renderedLyrics,
+                lyricsState = lyrics,
                 searchSourceTabStyle = searchConfig?.searchSourceTabStyle
                     ?: SearchSourceTabStyle.ICON_AND_TEXT,
                 showAllSearchResultFields = searchConfig?.showAllSearchResultFields ?: false,
@@ -414,23 +406,8 @@ class SearchViewModel(
 
         val renderConfig = settingsRepository.getLyricRenderConfig()
         val processor = PluginFieldPostProcessor(renderConfig.toGlobalFieldProcessSettings())
-        val processedResults = rawResults.map { result ->
-            val processedFields = processor.processFields(
-                pluginId = result.pluginId,
-                fields = result.normalizedFields(),
-                config = defaultPluginFieldProcessConfig(result.pluginId),
-                fieldDefinitions = emptyList(),
-                writeRules = emptyList()
-            )
-            result.copy(
-                title = processedFields["title"] ?: result.title,
-                artist = processedFields["artist"] ?: result.artist,
-                album = processedFields["album"] ?: result.album,
-                fields = processedFields
-            )
-        }
         return SearchPage(
-            results = processedResults,
+            results = rawResults.map { it.processMetadata(processor) },
             // 搜索源契约没有总数或 hasNext；部分服务还会自行限制单页数量。
             // 只要本页非空就继续探测下一页，空页或重复页会终止分页。
             hasMore = rawResults.isNotEmpty()
@@ -543,54 +520,41 @@ class SearchViewModel(
     // -------------------------------------------------------------------------
 
     /** 加载指定歌曲的歌词；同一时间只允许一个加载任务。 */
-    fun loadLyrics(song: SongSearchResult) {
+    fun loadLyrics(song: SongSearchResult, songLanguage: String?) {
         lyricsJob?.cancel()
+        val request = LyricsUiState(song = song, songLanguage = songLanguage)
         val source = findSource(song.pluginId)
         if (source == null || PluginCapability.GET_LYRICS !in source.capabilities) {
-            lyricsState.value = LyricsUiState(song = song)
+            lyricsState.value = request
             return
         }
 
+        lyricsState.value = request.copy(isLoading = true)
         lyricsJob = viewModelScope.launch {
-            lyricsState.value = LyricsUiState(song = song, isLoading = true)
-            try {
-                val lyricsResult = source
-                    .getLyricsCandidates(song)
-                    .firstOrNull()
-                    ?.lyrics
-                logSearch(
-                    level = if (lyricsResult == null) AppLogLevel.WARNING else AppLogLevel.DEBUG,
-                    message = if (lyricsResult == null) {
-                        "Lyrics load finished without usable lyrics"
-                    } else {
-                        "Lyrics load finished"
-                    },
-                    detail = "source=${song.pluginId}\nsong=${song.id}:${song.title}\n" +
-                        "payloadType=${lyricsResult?.payloadType}",
-                    relatedId = song.pluginId
-                )
-                lyricsState.update {
-                    it.copy(
-                        lyricsResult = lyricsResult,
-                        isLoading = false,
-                        error = null
-                    )
-                }
+            // 日志可能挂起。只发布本次请求的完整结果，写日志后不再修改歌词状态。
+            val lyricsResult = try {
+                source.getLyricsCandidates(song).firstOrNull()?.lyrics
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                ensureActive()
+                lyricsState.value = request.copy(error = e.toUiMessage())
                 logSearchException(
                     message = "Lyrics load failed\nsource=${song.pluginId}\n" +
                         "song=${song.id}:${song.title}",
                     throwable = e,
                     relatedId = song.pluginId
                 )
-                lyricsState.update {
-                    it.copy(
-                        error = e.toUiMessage(),
-                        isLoading = false
-                    )
-                }
+                return@launch
             }
+            ensureActive()
+            lyricsState.value = request.copy(lyricsResult = lyricsResult)
+            logSearch(
+                level = if (lyricsResult == null) AppLogLevel.WARNING else AppLogLevel.DEBUG,
+                message = if (lyricsResult == null) "Lyrics load finished without usable lyrics" else "Lyrics load finished",
+                detail = "source=${song.pluginId}\nsong=${song.id}:${song.title}\n" +
+                    "payloadType=${lyricsResult?.payloadType}",
+                relatedId = song.pluginId
+            )
         }
     }
 
@@ -634,6 +598,7 @@ class SearchViewModel(
                 relatedId = relatedId
             )
         }.onFailure { throwable ->
+            if (throwable is CancellationException) throw throwable
             Log.w(TAG, "Failed to write search log", throwable)
         }
     }
@@ -652,6 +617,7 @@ class SearchViewModel(
                 relatedId = relatedId
             )
         }.onFailure { logThrowable ->
+            if (logThrowable is CancellationException) throw logThrowable
             Log.w(TAG, "Failed to write search exception log", logThrowable)
         }
     }

@@ -5,27 +5,28 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.lonx.lyrico.R
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.icons.PreferenceIconTone
-import com.ramcosta.composedestinations.generated.destinations.AboutDestination
-import com.ramcosta.composedestinations.generated.destinations.AppLogsDestination
-import com.ramcosta.composedestinations.generated.destinations.ArtistPosterFoldersDestination
-import com.ramcosta.composedestinations.generated.destinations.ArtistSplitSettingsDestination
-import com.ramcosta.composedestinations.generated.destinations.BatchTaskListDestination
-import com.ramcosta.composedestinations.generated.destinations.EditFieldSettingsDestination
-import com.ramcosta.composedestinations.generated.destinations.FolderManagerDestination
-import com.ramcosta.composedestinations.generated.destinations.LyricsCleanupRulesDestination
-import com.ramcosta.composedestinations.generated.destinations.OpensourceLicenceDestination
-import com.ramcosta.composedestinations.generated.destinations.PluginManagerDestination
-import com.ramcosta.composedestinations.generated.destinations.ProDestination
-import com.ramcosta.composedestinations.generated.destinations.ProblemReproductionDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsAppearanceDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsDataDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsDiagnosticsDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsEditingDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsLibraryDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsNetworkDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsSearchDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsStorageDestination
-import com.ramcosta.composedestinations.spec.Direction
+import com.lonx.lyrico.ui.navigation.AboutDestination
+import com.lonx.lyrico.ui.navigation.AnnotationSettingsDestination
+import com.lonx.lyrico.ui.navigation.AppDestination
+import com.lonx.lyrico.ui.navigation.AppLogsDestination
+import com.lonx.lyrico.ui.navigation.ArtistPosterFoldersDestination
+import com.lonx.lyrico.ui.navigation.ArtistSplitSettingsDestination
+import com.lonx.lyrico.ui.navigation.BatchTaskListDestination
+import com.lonx.lyrico.ui.navigation.EditFieldSettingsDestination
+import com.lonx.lyrico.ui.navigation.FolderManagerDestination
+import com.lonx.lyrico.ui.navigation.LyricsCleanupRulesDestination
+import com.lonx.lyrico.ui.navigation.OpenSourceLicenceDestination
+import com.lonx.lyrico.ui.navigation.PluginManagerDestination
+import com.lonx.lyrico.ui.navigation.ProDestination
+import com.lonx.lyrico.ui.navigation.ProblemReproductionDestination
+import com.lonx.lyrico.ui.navigation.SettingsAppearanceDestination
+import com.lonx.lyrico.ui.navigation.SettingsDataDestination
+import com.lonx.lyrico.ui.navigation.SettingsDiagnosticsDestination
+import com.lonx.lyrico.ui.navigation.SettingsEditingDestination
+import com.lonx.lyrico.ui.navigation.SettingsLibraryDestination
+import com.lonx.lyrico.ui.navigation.SettingsNetworkDestination
+import com.lonx.lyrico.ui.navigation.SettingsSearchDestination
+import com.lonx.lyrico.ui.navigation.SettingsStorageDestination
 
 /** A section belongs to the page that opens it. Resolve the parent lazily to avoid circular initialization. */
 internal enum class SettingsSection(
@@ -65,6 +66,9 @@ internal enum class SettingsSection(
     Subscription(R.string.plugin_subscriptions_title, { Setting.Subscriptions }),
     FieldEditor(R.string.edit_field_settings_title, { Setting.EditFields }),
     Rules(R.string.non_lyrics_cleanup_rules_section, { Setting.Cleanup }),
+    Annotation(R.string.annotation_generation, { Setting.Annotation }),
+    Japanese(R.string.annotation_japanese, { Setting.Annotation }),
+    Cantonese(R.string.annotation_cantonese, { Setting.Annotation }),
     LogOptions(R.string.app_log_title, { Setting.Logs }),
     Recording(R.string.reproduction_section_recording, { Setting.Reproduction }),
     Report(R.string.reproduction_section_report, { Setting.Reproduction });
@@ -79,7 +83,7 @@ internal enum class Setting(
     val icon: () -> ImageVector,
     val tone: PreferenceIconTone,
     @param:StringRes val summary: Int? = null,
-    private val destination: ((String?) -> Direction)? = null,
+    private val destination: ((String?) -> AppDestination)? = null,
 ) {
     Appearance(
         SettingsSection.Personalization, R.string.settings_category_appearance, LucideIcons::SwatchBook, PreferenceIconTone.Appearance,
@@ -109,7 +113,7 @@ internal enum class Setting(
     ),
     BatchTasks(
         SettingsSection.DataTools, R.string.batch_task_list_title, LucideIcons::ClipboardList, PreferenceIconTone.Library,
-        destination = { BatchTaskListDestination() },
+        destination = { BatchTaskListDestination },
     ),
     Diagnostics(
         SettingsSection.DataTools, R.string.settings_category_diagnostics, LucideIcons::LifeBuoy, PreferenceIconTone.Appearance,
@@ -129,6 +133,7 @@ internal enum class Setting(
     Monet(SettingsSection.Theme, R.string.monet, LucideIcons::Palette, PreferenceIconTone.Orange),
     KeyColor(SettingsSection.Theme, R.string.key_color, LucideIcons::Pipette, PreferenceIconTone.Appearance),
 
+    MiuixGlass(SettingsSection.Interface, R.string.miuix_glass, LucideIcons::PanelsTopLeft, PreferenceIconTone.Appearance),
     TopEffect(SettingsSection.Interface, R.string.top_bar_effect, LucideIcons::Blend, PreferenceIconTone.Lyrics),
     BottomStyle(SettingsSection.Interface, R.string.bottom_bar_style, LucideIcons::PanelBottom, PreferenceIconTone.Pink),
     FloatingEffect(
@@ -137,7 +142,7 @@ internal enum class Setting(
 
     Folders(
         SettingsSection.Folders, R.string.folder_manager, LucideIcons::Folder, PreferenceIconTone.Tools,
-        destination = { FolderManagerDestination() },
+        destination = { FolderManagerDestination },
     ),
     AllFiles(
         SettingsSection.Folders, R.string.all_files_access_title, LucideIcons::KeyRound, PreferenceIconTone.Appearance,
@@ -189,7 +194,12 @@ internal enum class Setting(
     ),
 
     LyricMode(SettingsSection.Lyrics, R.string.lyric_mode, LucideIcons::FileMusic, PreferenceIconTone.Teal),
-    Roma(SettingsSection.Lyrics, R.string.roma, LucideIcons::Type, PreferenceIconTone.Orange),
+    Roma(SettingsSection.Lyrics, R.string.roma, LucideIcons::Type, PreferenceIconTone.Orange, R.string.roma_hint),
+    Annotation(
+        SettingsSection.Lyrics, R.string.annotation_title, LucideIcons::AudioLines, PreferenceIconTone.Library,
+        R.string.annotation_summary,
+        destination = { AnnotationSettingsDestination(target = it) },
+    ),
     Translation(SettingsSection.Lyrics, R.string.translation, LucideIcons::Languages, PreferenceIconTone.Appearance),
     OnlyTranslation(
         SettingsSection.Lyrics, R.string.only_translation_if_available, LucideIcons::Captions, PreferenceIconTone.Tools,
@@ -223,7 +233,7 @@ internal enum class Setting(
 
     Storage(
         SettingsSection.Storage, R.string.storage_cache_title, LucideIcons::Database, PreferenceIconTone.Teal,
-        destination = { SettingsStorageDestination() },
+        destination = { SettingsStorageDestination },
     ),
 
     Proxy(SettingsSection.Connection, R.string.network_proxy, LucideIcons::Route, PreferenceIconTone.Teal),
@@ -276,7 +286,7 @@ internal enum class Setting(
     Telegram(SettingsSection.AppInfo, R.string.about_telegram, LucideIcons::Send, PreferenceIconTone.Library),
     Licences(
         SettingsSection.AppInfo, R.string.title_opensource_licence, LucideIcons::Scale, PreferenceIconTone.Lyrics,
-        destination = { OpensourceLicenceDestination() },
+        destination = { OpenSourceLicenceDestination },
     ),
 
     DisablePro(SettingsSection.ProOptions, R.string.pro_disable, LucideIcons::Power, PreferenceIconTone.Danger),
@@ -338,6 +348,25 @@ internal enum class Setting(
     ),
     ResetRules(SettingsSection.Rules, R.string.reset_to_default, LucideIcons::RotateCcw, PreferenceIconTone.Library),
 
+    EnableAnnotation(
+        SettingsSection.Annotation, R.string.annotation_enable, LucideIcons::Power, PreferenceIconTone.Teal,
+    ),
+    ReadingLanguage(
+        SettingsSection.Annotation, R.string.annotation_language, LucideIcons::Languages, PreferenceIconTone.Appearance,
+        R.string.annotation_language_summary,
+    ),
+    ReadingPolicy(SettingsSection.Annotation, R.string.annotation_policy, LucideIcons::ListFilter, PreferenceIconTone.Library),
+    ReadingOutput(
+        SettingsSection.Annotation, R.string.annotation_output, LucideIcons::Captions, PreferenceIconTone.Lyrics,
+        R.string.annotation_output_summary,
+    ),
+    FollowWords(SettingsSection.Annotation, R.string.annotation_follow_words, LucideIcons::Timing, PreferenceIconTone.Tools),
+
+    JapaneseReading(SettingsSection.Japanese, R.string.annotation_japanese_style, LucideIcons::Type, PreferenceIconTone.Orange),
+    AddJapaneseReading(SettingsSection.Japanese, R.string.annotation_add_reading, LucideIcons::Plus, PreferenceIconTone.Teal),
+    JyutpingTones(SettingsSection.Cantonese, R.string.annotation_tones, LucideIcons::AudioLines, PreferenceIconTone.Lyrics),
+    AddCantoneseReading(SettingsSection.Cantonese, R.string.annotation_add_reading, LucideIcons::Plus, PreferenceIconTone.Teal),
+
     LogLevel(
         SettingsSection.LogOptions, R.string.app_log_filter_level, LucideIcons::ListFilter, PreferenceIconTone.Appearance,
     ),
@@ -361,7 +390,7 @@ internal enum class Setting(
 
     fun child(id: String?): Setting? = entries.find { it.name == id && it.section.page == this }
 
-    fun direction(target: String? = null): Direction {
+    fun direction(target: String? = null): AppDestination {
         destination?.let { return it(target) }
         val page = requireNotNull(section.page)
         return requireNotNull(page.destination)(name)

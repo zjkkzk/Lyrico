@@ -35,9 +35,11 @@ import com.lonx.lyrico.data.plugin.PluginConfigFieldType
 import com.lonx.lyrico.ui.components.bar.MiuixTopAppBar
 import com.lonx.lyrico.ui.components.bar.MiuixTopBarIconButton
 import com.lonx.lyrico.ui.components.bar.rememberPageScrollBehavior
+import com.lonx.lyrico.ui.components.card.MiuixPageCard
 import com.lonx.lyrico.ui.components.editor.rememberEditorTextFieldState
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.input.MiuixDropdownPreference
+import com.lonx.lyrico.ui.components.input.miuixPageTextFieldColors
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
 import com.lonx.lyrico.ui.components.library.illustration.PluginConfigIllustration
 import com.lonx.lyrico.ui.components.plugin.labelRes
@@ -45,15 +47,13 @@ import com.lonx.lyrico.ui.components.scaffold.PageScaffold
 import com.lonx.lyrico.ui.components.scaffold.pageOverscrollMiuix
 import com.lonx.lyrico.ui.components.scaffold.scaffoldContentPadding
 import dev.jeziellago.compose.markdowntext.MarkdownText
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -117,9 +117,9 @@ internal fun PluginConfigMiuix(
                 return@PageScaffold
             }
             if (!uiState.pluginEnabled) {
-                Card(
+                MiuixPageCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                    colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)
+                    color = MiuixTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
                         text = stringResource(R.string.source_config_plugin_disabled_hint),
@@ -138,7 +138,7 @@ internal fun PluginConfigMiuix(
 @Composable
 internal fun PluginConfigGroupMiuix(title: String, content: @Composable () -> Unit) {
     SmallTitle(text = title)
-    Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) { content() }
+    MiuixPageCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) { content() }
 }
 
 @Composable
@@ -194,9 +194,10 @@ internal fun PluginConfigFormItemMiuix(
                 }
             } else null
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                TextField(
+                GlassTextField(
                     modifier = Modifier.fillMaxWidth(),
                     state = inputState,
+                    colors = miuixPageTextFieldColors(),
                     label = field.title,
                     outputTransformation = if (isPassword && !passwordVisible) {
                         OutputTransformation {
@@ -260,9 +261,9 @@ private fun PluginConfigSourceInfoMiuix(uiState: SearchSourceConfigUiState) {
         sourceTypeLabels.joinToString(" / ")
     )
     val apiText = stringResource(R.string.plugin_api_versions_with_value, uiState.apiVersion, uiState.minHostApiVersion)
-    Card(
+    MiuixPageCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)
+        color = MiuixTheme.colorScheme.secondaryContainer
     ) {
         Column(Modifier.padding(16.dp)) {
             if (uiState.sourceTypes.isNotEmpty()) {

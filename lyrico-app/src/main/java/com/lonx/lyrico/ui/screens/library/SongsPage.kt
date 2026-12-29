@@ -31,6 +31,7 @@ import com.lonx.lyrico.data.song.library.SongSortBy
 import com.lonx.lyrico.data.song.library.SortOrder
 import com.lonx.lyrico.platform.storage.UriUtils
 import com.lonx.lyrico.ui.components.bar.AlphabetSideBar
+import com.lonx.lyrico.ui.components.bar.PageScrollBar
 import com.lonx.lyrico.ui.components.bar.rememberAlphabetSideBarScrollController
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
@@ -40,26 +41,22 @@ import com.lonx.lyrico.ui.components.library.SelectableLibraryItem
 import com.lonx.lyrico.ui.components.library.illustration.FoldersIllustration
 import com.lonx.lyrico.ui.components.library.illustration.SongsIllustration
 import com.lonx.lyrico.ui.components.library.libraryOverlayInsets
-import com.lonx.lyrico.ui.components.library.libraryScrollbarOverlay
 import com.lonx.lyrico.ui.components.scaffold.scaffoldContentPadding
 import com.lonx.lyrico.ui.components.scaffold.scaffoldTopHorizontalPadding
 import com.lonx.lyrico.ui.components.song.SongActionSheets
 import com.lonx.lyrico.ui.components.song.SongListItemActions
 import com.lonx.lyrico.ui.components.song.SongListItemContent
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.EditMetadataDestination
+import com.lonx.lyrico.ui.navigation.LocalSearchDestination
+import com.lonx.lyrico.ui.navigation.SettingsDestination
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.generated.destinations.EditMetadataDestination
-import com.ramcosta.composedestinations.generated.destinations.LocalSearchDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
-import my.nanihadesuka.compose.InternalLazyColumnScrollbar
-import my.nanihadesuka.compose.ScrollbarSelectionMode
-import my.nanihadesuka.compose.ScrollbarSettings
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.viewmodel.koinActivityViewModel
 
 @Composable
-fun SongsPage(
-    navigator: DestinationsNavigator,
+internal fun SongsPage(
+    navigator: AppNavigator,
     modifier: Modifier = Modifier
 ) {
     val viewModel: SongListViewModel = koinActivityViewModel()
@@ -142,6 +139,10 @@ fun SongsPage(
     val enableIndex = sections.isNotEmpty() && sortInfo.sortBy.supportsIndex
 
     val pageContent: @Composable (PaddingValues, LibraryPageContent) -> Unit = { paddingValues, appearance ->
+        val contentPadding = scaffoldContentPadding(
+            paddingValues = paddingValues,
+            bottomExtra = LocalLibraryBottomContentPadding.current,
+        )
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -192,10 +193,7 @@ fun SongsPage(
                             .fillMaxHeight(),
                         state = listState,
                         overscrollEffect = appearance.overscrollEffect(),
-                        contentPadding = scaffoldContentPadding(
-                            paddingValues = paddingValues,
-                            bottomExtra = LocalLibraryBottomContentPadding.current,
-                        ),
+                        contentPadding = contentPadding,
                     ) {
                         items(
                             items = songs,
@@ -245,17 +243,10 @@ fun SongsPage(
                 }
             }
             if (!enableIndex && songs.isNotEmpty()) {
-                InternalLazyColumnScrollbar(
+                PageScrollBar(
                     state = listState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .libraryScrollbarOverlay(paddingValues = paddingValues),
-                    settings = ScrollbarSettings.Default.copy(
-                        alwaysShowScrollbar = true,
-                        selectionMode = ScrollbarSelectionMode.Full,
-                        thumbUnselectedColor = appearance.scrollbarColor(),
-                        thumbSelectedColor = appearance.scrollbarColor(),
-                    ),
+                    contentPadding = contentPadding,
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
             if (enableIndex && songs.isNotEmpty()) {
@@ -286,7 +277,7 @@ fun SongsPage(
             isSelectionMode = isSelectionMode,
             selectedSongUris = selectedSongUris,
             allSongsSelected = allSongsSelected,
-            onSettings = { navigator.navigate(SettingsDestination()) },
+            onSettings = { navigator.navigate(SettingsDestination) },
             onSearch = { navigator.navigate(LocalSearchDestination) },
             onSortChange = viewModel::onSortChange,
             onSelectAll = { selectionViewModel.selectAll(songs) },
@@ -303,7 +294,7 @@ fun SongsPage(
             isSelectionMode = isSelectionMode,
             selectedSongUris = selectedSongUris,
             isContentScrolled = { listState.canScrollBackward },
-            onSettings = { navigator.navigate(SettingsDestination()) },
+            onSettings = { navigator.navigate(SettingsDestination) },
             onSearch = { navigator.navigate(LocalSearchDestination) },
             onSortChange = viewModel::onSortChange,
             onSelectAll = selectionViewModel::selectAll,
@@ -327,9 +318,6 @@ fun SongsPage(
         onShowDetail = { showDetailSheet = true },
         onShowDelete = { showDeleteDialog = true },
         onShowRename = { showRenameDialog = true },
-        onPlay = { song ->
-            selectionViewModel.play(context, song)
-        },
         onDelete = { song ->
             selectionViewModel.delete(song)
         },

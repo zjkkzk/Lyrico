@@ -19,8 +19,11 @@ import com.lonx.lyrico.data.editfield.CustomTagKeyRepository
 import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
 import com.lonx.lyrico.data.log.AppLogRepository
 import com.lonx.lyrico.data.log.AppLogRepositoryImpl
+import com.lonx.lyrico.data.lyrics.BuiltInReadings
+import com.lonx.lyrico.data.lyrics.LyricsReadingProvider
 import com.lonx.lyrico.data.network.NetworkCallFactory
 import com.lonx.lyrico.data.network.NetworkLoggingInterceptor
+import com.lonx.lyrico.data.plugin.PluginSourceType
 import com.lonx.lyrico.data.plugin.SourcePluginRepository
 import com.lonx.lyrico.data.plugin.SourcePluginRepositoryImpl
 import com.lonx.lyrico.data.settings.SettingsRepository
@@ -76,6 +79,7 @@ import com.lonx.lyrico.ui.SharedSelectionManager
 import com.lonx.lyrico.ui.audio.toUiMessage
 import com.lonx.lyrico.ui.screens.about.AboutViewModel
 import com.lonx.lyrico.ui.screens.album.AlbumActionsViewModel
+import com.lonx.lyrico.ui.screens.album.AlbumDeletionManager
 import com.lonx.lyrico.ui.screens.album.AlbumDetailViewModel
 import com.lonx.lyrico.ui.screens.artist.ArtistDetailViewModel
 import com.lonx.lyrico.ui.screens.artist.ArtistSelectionViewModel
@@ -99,6 +103,7 @@ import com.lonx.lyrico.ui.screens.library.ArtistLibraryViewModel
 import com.lonx.lyrico.ui.screens.library.SongListViewModel
 import com.lonx.lyrico.ui.screens.library.SongSelectionViewModel
 import com.lonx.lyrico.ui.screens.log.AppLogViewModel
+import com.lonx.lyrico.ui.screens.playback.MusicPreviewViewModel
 import com.lonx.lyrico.ui.screens.plugin.PluginViewModel
 import com.lonx.lyrico.ui.screens.plugin.SearchSourceConfigViewModel
 import com.lonx.lyrico.ui.screens.search.CoverSearchViewModel
@@ -109,6 +114,7 @@ import com.lonx.lyrico.ui.screens.settings.ArtistSplitSettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.EditFieldSettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.SettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.diagnostics.DiagnosticsSettingsViewModel
+import com.lonx.lyrico.ui.screens.settings.editing.AnnotationSettingsViewModel
 import com.lonx.lyrico.ui.update.UpdatePromptCoordinator
 import com.lonx.lyrico.worker.BatchTaskScheduler
 import com.lonx.lyrico.worker.processor.BatchExportProcessor
@@ -160,7 +166,9 @@ val appModule = module {
             .build()
         NetworkCallFactory(base, get<SettingsRepository>().networkSettings, get<AndroidDirectNetworks>()::current)
     } bind Call.Factory::class
+    single<LyricsReadingProvider> { BuiltInReadings }
     single { SharedSelectionManager() }
+    single { AlbumDeletionManager(get(), get(), get(), get()) }
     single {
         val context = androidContext()
         val calls = get<NetworkCallFactory>()
@@ -296,15 +304,15 @@ val appModule = module {
     single { ProblemReproductionRecorder(get(), get(), get(), get(), get()) }
     single<GitHubContributorRepository> { GitHubContributorRepositoryImpl(get(), get()) }
     single { BatchTaskScheduler(androidContext(), get()) }
-    single { LyricsFormatProcessor(get(), get(), get()) }
+    single { LyricsFormatProcessor(get(), get(), get(), get()) }
     single {
         val context = androidContext()
         ReplayGainProcessor(get(), get(), get(), get(), get(), get()) { error ->
             error.toUiMessage().asString(context).orEmpty()
         }
     }
-    single { MatchMetadataProcessor(get(), get(), get(), get(), get()) }
-    single { MatchLyricsProcessor(get(), get(), get(), get()) }
+    single { MatchMetadataProcessor(get(), get(), get(), get(), get(), get()) }
+    single { MatchLyricsProcessor(get(), get(), get(), get(), get()) }
     single { MatchCoverProcessor(get(), get(), get(), get()) }
     single { RenameFilesProcessor(get(), get(), get()) }
     single { EditTagsProcessor(get(), get(), get()) }
@@ -324,7 +332,8 @@ val appModule = module {
     viewModel { AboutViewModel(get(), get()) }
     viewModel { AlbumActionsViewModel(get(), get(), get(), get(), get()) }
     viewModel { SongListViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { SongSelectionViewModel(get(), get(), get(), get()) }
+    viewModel { MusicPreviewViewModel(get(), get(), get()) }
+    viewModel { SongSelectionViewModel(get(), get(), get()) }
     viewModel { LocalSearchViewModel(get(), get(), get(), get()) }
     viewModel { (albumId: Long) ->
         AlbumDetailViewModel(
@@ -346,13 +355,20 @@ val appModule = module {
     viewModel { ArtistSelectionViewModel() }
     viewModel { ArtistSplitSettingsViewModel(get(), get()) }
     viewModel { AlbumLibraryViewModel(get(), get(), get()) }
-    viewModel { SettingsViewModel(get(), get(), androidContext(), get(), get()) }
+    viewModel { AnnotationSettingsViewModel(get()) }
+    viewModel { SettingsViewModel(get(), get(), androidContext(), inject(), get()) }
     viewModel { DiagnosticsSettingsViewModel(get(), get(), get()) }
-    viewModel { SearchViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { LyricsSearchViewModel(get(), get(), get()) }
+    viewModel {
+        val sources = get<SearchSourceProvider>().observeSources(PluginSourceType.METADATA)
+        SearchViewModel(sources, get(), get(), get(), get(), get())
+    }
+    viewModel {
+        val sources = get<SearchSourceProvider>().observeSources(PluginSourceType.LYRICS)
+        LyricsSearchViewModel(sources, get(), get(), get())
+    }
     viewModel { CoverSearchViewModel(get(), get(), get(), get()) }
     viewModel { SearchSourceConfigViewModel(get(), get(), get()) }
-    viewModel { EditMetadataViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { EditMetadataViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { EditFieldSettingsViewModel(get(), get()) }
     viewModel { (fieldCode: String, component: Boolean) -> FieldSongsViewModel(fieldCode, component, get(), get(), get(), get(), get()) }
     viewModel { BatchMatchViewModel(get(), get(), get(), get(), get(), get()) }

@@ -58,7 +58,7 @@ internal fun SearchResultApplyActionsSalt(
     supportsLyrics: Boolean,
     loading: Boolean,
     hasSong: Boolean,
-    hasSelection: Boolean,
+    canApply: Boolean,
     onToggleAll: () -> Unit,
     onApplyLyrics: () -> Unit,
     onApply: () -> Unit
@@ -81,20 +81,9 @@ internal fun SearchResultApplyActionsSalt(
                 } else null,
                 onClick = onApplyLyrics, style = style
             )
-            PillButton(stringResource(R.string.apply_action), enabled = hasSong && hasSelection, onClick = onApply, style = style)
+            PillButton(stringResource(R.string.apply_action), enabled = canApply, onClick = onApply, style = style)
         }
     )
-}
-
-@Composable
-internal fun ApplySheetPillTabsSalt(selectedTabIndex: Int, onTabSelected: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(stringResource(R.string.search_apply_tab_metadata), stringResource(R.string.label_lyrics))
-            .forEachIndexed { index, label ->
-                PillButton(label, selected = index == selectedTabIndex, onClick = { onTabSelected(index) },
-                    style = PillButtonDefaults.style(PillButtonSize.Medium))
-            }
-    }
 }
 
 @Composable

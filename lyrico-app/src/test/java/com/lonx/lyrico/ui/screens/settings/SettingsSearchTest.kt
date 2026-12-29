@@ -7,13 +7,15 @@ import com.lonx.lyrico.data.editfield.toEditFieldBlocks
 import com.lonx.lyrico.data.settings.BottomBarStyle
 import com.lonx.lyrico.data.settings.NetworkProxyMode
 import com.lonx.lyrico.data.settings.UiEngine
+import com.lonx.lyrico.ui.navigation.AboutDestination
+import com.lonx.lyrico.ui.navigation.AnnotationSettingsDestination
+import com.lonx.lyrico.ui.navigation.ArtistSplitSettingsDestination
+import com.lonx.lyrico.ui.navigation.EditFieldSettingsDestination
+import com.lonx.lyrico.ui.navigation.OpenSourceLicenceDestination
+import com.lonx.lyrico.ui.navigation.PluginManagerDestination
+import com.lonx.lyrico.ui.navigation.SettingsStorageDestination
 import com.lonx.lyrico.ui.screens.settings.editing.titleRes
-import com.ramcosta.composedestinations.generated.destinations.AboutDestination
-import com.ramcosta.composedestinations.generated.destinations.ArtistSplitSettingsDestination
-import com.ramcosta.composedestinations.generated.destinations.EditFieldSettingsDestination
-import com.ramcosta.composedestinations.generated.destinations.OpensourceLicenceDestination
-import com.ramcosta.composedestinations.generated.destinations.PluginManagerDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsStorageDestination
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -32,6 +33,20 @@ class SettingsSearchTest {
         createConfigurationContext(Configuration(resources.configuration).apply {
             setLocale(Locale.forLanguageTag(language))
         }).resources
+    }
+
+    @Test
+    fun annotationSettingsAndTheirOptionsOpenTheCorrectRows() {
+        for (engine in UiEngine.entries) {
+            val search = SettingsSearch(resources("zh-CN"), engine)
+            assertEquals(Setting.Annotation, search.find("自动注音").first().setting)
+            val reading = search.find("片假名").single().setting
+            assertEquals(Setting.JapaneseReading, reading)
+            assertEquals(Setting.ReadingPolicy, search.find("补全缺失注音").single().setting)
+            assertEquals(AnnotationSettingsDestination(target = reading.name), reading.direction())
+            assertEquals(reading, Setting.Annotation.resolveTarget(reading.name, null, engine)?.setting)
+            assertTrue(search.find("词典").isEmpty())
+        }
     }
 
     @Test
@@ -44,7 +59,10 @@ class SettingsSearchTest {
         assertEquals(Setting.Mode, search.find("深色").single().setting)
         assertEquals(Setting.Loudness, search.find("lufs").single().setting)
         assertEquals(Setting.ResetLibrary, search.find("保留音频文件").single().setting)
-        assertEquals(listOf(Setting.TopEffect, Setting.FloatingEffect), search.find("玻璃").map { it.setting })
+        assertEquals(
+            listOf(Setting.MiuixGlass, Setting.TopEffect, Setting.FloatingEffect),
+            search.find("玻璃").map { it.setting },
+        )
         assertTrue(search.find("  ").isEmpty())
         assertTrue(search.find("夜间").isEmpty())
         assertTrue(search.find("代理 深色").isEmpty())
@@ -54,11 +72,13 @@ class SettingsSearchTest {
     fun allLocalizedTitlesAreReachable() {
         for (locale in listOf("en", "zh-CN", "zh-TW", "zh-HK")) {
             val resources = resources(locale)
-            val search = SettingsSearch(resources, UiEngine.SALT, proActivated = true)
+            val miuix = SettingsSearch(resources, UiEngine.MIUIX, proActivated = true)
+            val salt = SettingsSearch(resources, UiEngine.SALT, proActivated = true)
             for (setting in Setting.entries) {
-                val matches = search.find(resources.getString(setting.title))
+                val title = resources.getString(setting.title)
                 val destination = if (setting.section == SettingsSection.Report) Setting.Reproduction else setting
-                assertTrue("$locale $setting", matches.any { it.setting == destination })
+                assertTrue("$locale $setting", miuix.find(title).any { it.setting == destination })
+                assertEquals("$locale $setting", setting != Setting.MiuixGlass, salt.find(title).any { it.setting == destination })
             }
         }
     }
@@ -67,22 +87,23 @@ class SettingsSearchTest {
     fun filtersUnsupportedControlsAndUsesActiveEnginesEffects() {
         val resources = resources("zh-CN")
         val old = SettingsSearch(resources, UiEngine.MIUIX, sdk = 29, allFilesSupported = false)
-        for (setting in listOf(Setting.TopEffect, Setting.FloatingEffect, Setting.AllFiles)) {
+        for (setting in listOf(Setting.MiuixGlass, Setting.TopEffect, Setting.FloatingEffect, Setting.AllFiles)) {
             assertFalse(old.find(resources.getString(setting.title)).any { it.setting == setting })
         }
         val salt = SettingsSearch(resources, UiEngine.SALT, sdk = 31)
         assertEquals(Setting.TopEffect, salt.find("遮罩模糊").single().setting)
         assertTrue(salt.find("原生玻璃").isEmpty())
+        assertTrue(SettingsSearch(resources, UiEngine.SALT, sdk = 35).find("液态玻璃").isEmpty())
     }
 
     @Test
     fun directLinksAndActionsKeepTheirRespectiveDestinations() {
-        assertEquals(PluginManagerDestination().route, Setting.Plugins.direction().route)
-        assertEquals(EditFieldSettingsDestination().route, Setting.EditFields.direction().route)
-        assertEquals(SettingsStorageDestination().route, Setting.Storage.direction().route)
+        assertEquals(PluginManagerDestination(), Setting.Plugins.direction())
+        assertEquals(EditFieldSettingsDestination(), Setting.EditFields.direction())
+        assertEquals(SettingsStorageDestination, Setting.Storage.direction())
         for (setting in listOf(Setting.Export, Setting.Import, Setting.ResetLibrary, Setting.RebuildIndexes)) {
             val page = requireNotNull(setting.section.page)
-            assertEquals(page.direction().route.substringBefore('?') + "?target=" + setting.name, setting.direction().route)
+            assertEquals(page.direction(target = setting.name), setting.direction())
         }
     }
 
@@ -92,7 +113,7 @@ class SettingsSearchTest {
         val rebuild = search.find("重建艺术家索引").first()
         assertEquals(Setting.RebuildArtistIndex, rebuild.setting)
         assertEquals("艺术家管理 › 艺术家拆分规则 › 艺术家拆分", rebuild.path)
-        assertEquals(ArtistSplitSettingsDestination(target = rebuild.setting.name).route, rebuild.setting.direction().route)
+        assertEquals(ArtistSplitSettingsDestination(target = rebuild.setting.name), rebuild.setting.direction())
         assertEquals(Setting.RebuildArtistIndex, search.find("立即重建艺术家索引").first().setting)
         assertEquals(Setting.LogRetention, search.find("永久保留").first().setting)
         assertEquals(Setting.AddSubscription, search.find("插件订阅 添加").first().setting)
@@ -149,7 +170,7 @@ class SettingsSearchTest {
         assertEquals(Setting.Logs, search.find("应用日志 导出").first().setting)
         val refresh = search.find("插件订阅 刷新").first()
         assertEquals(Setting.Subscriptions, refresh.setting)
-        assertEquals(PluginManagerDestination(target = refresh.setting.name).route, refresh.setting.direction().route)
+        assertEquals(PluginManagerDestination(target = refresh.setting.name), refresh.setting.direction())
         assertEquals(Setting.Reproduction, search.find("查看报告").single().setting)
         assertEquals(Setting.Reproduction, search.find("导出复现记录").single().setting)
     }
@@ -162,9 +183,9 @@ class SettingsSearchTest {
         for (setting in listOf(Setting.AppVersion, Setting.GitHub, Setting.Telegram)) {
             val result = search.find(resources.getString(setting.title)).first()
             assertEquals(setting, result.setting)
-            assertEquals(AboutDestination(target = setting.name).route, setting.direction().route)
+            assertEquals(AboutDestination(target = setting.name), setting.direction())
         }
-        assertEquals(OpensourceLicenceDestination().route, search.find("开源许可").first().setting.direction().route)
+        assertEquals(OpenSourceLicenceDestination, search.find("开源许可").first().setting.direction())
         assertTrue(search.find("Lyrico Pro").isEmpty())
         assertTrue(search.find("赞助").isEmpty())
         val active = SettingsSearch(resources, UiEngine.SALT, proActivated = true)
@@ -181,7 +202,7 @@ class SettingsSearchTest {
                 val result = search.find(query).single()
                 assertEquals(Setting.Storage, result.setting)
                 assertNull(result.target)
-                assertEquals(SettingsStorageDestination().route, result.setting.direction(result.target).route)
+                assertEquals(SettingsStorageDestination, result.setting.direction(result.target))
             }
             assertTrue(search.find("分享文件").isEmpty())
             assertTrue(search.find("缓存占用").isEmpty())
@@ -196,7 +217,7 @@ class SettingsSearchTest {
             val result = search.find(resources.getString(block.titleRes)).single {
                 it.setting == Setting.EditFields && it.target == block.key
             }
-            assertEquals(EditFieldSettingsDestination(target = block.key).route, result.setting.direction(result.target).route)
+            assertEquals(EditFieldSettingsDestination(target = block.key), result.setting.direction(result.target))
         }
     }
 
@@ -228,6 +249,13 @@ class SettingsSearchTest {
         assertEquals(Setting.FloatingEffect, Setting.Appearance.resolveTarget(
             Setting.FloatingEffect.name, hidden, UiEngine.SALT,
         )?.setting)
+        val standard = state.copy(uiAppearance = state.uiAppearance.copy(miuixGlass = false))
+        for (setting in listOf(Setting.TopEffect, Setting.FloatingEffect)) {
+            val focus = requireNotNull(Setting.Appearance.resolveTarget(setting.name, standard, UiEngine.MIUIX))
+            assertEquals(Setting.MiuixGlass, focus.setting)
+            assertTrue(focus.requiresChange)
+            assertEquals(setting, Setting.Appearance.resolveTarget(setting.name, standard, UiEngine.SALT)?.setting)
+        }
         assertNull(Setting.Library.resolveTarget(Setting.Monet.name, visible, UiEngine.MIUIX))
         assertNull(Setting.Library.resolveTarget("unknown", visible, UiEngine.SALT))
     }

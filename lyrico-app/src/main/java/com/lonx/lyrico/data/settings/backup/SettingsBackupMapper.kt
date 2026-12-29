@@ -14,10 +14,12 @@ import com.lonx.lyrico.data.settings.SettingsDefaults
 import com.lonx.lyrico.data.settings.SettingsPreferenceKeys
 import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.data.settings.csvToIds
+import com.lonx.lyrico.data.settings.decodeAnnotationOptions
 import com.lonx.lyrico.data.settings.decodeLyricLineOrder
 import com.lonx.lyrico.data.settings.decodeLyricsTagLineKeywords
 import com.lonx.lyrico.data.settings.decodeSourceSettingsStore
 import com.lonx.lyrico.data.settings.decodeUiAppearance
+import com.lonx.lyrico.data.settings.encodeAnnotationOptions
 import com.lonx.lyrico.data.settings.idsToCsv
 import com.lonx.lyrico.data.settings.normalizeLyricsTagLineKeywords
 import com.lonx.lyrico.data.settings.readNetworkSettings
@@ -40,6 +42,7 @@ internal class SettingsBackupMapper(private val json: Json) {
                 prefs[SettingsPreferenceKeys.LYRICS_TAG_LINE_KEYWORDS]
             ),
 
+            annotationOptions = json.decodeAnnotationOptions(prefs[SettingsPreferenceKeys.ANNOTATION_OPTIONS]),
             lyricFormat = prefs[SettingsPreferenceKeys.LYRIC_FORMAT]
                 ?: SettingsDefaults.LYRIC_FORMAT.name,
 
@@ -132,6 +135,9 @@ internal class SettingsBackupMapper(private val json: Json) {
         backup.lyricsTagLineKeywords?.let {
             prefs[SettingsPreferenceKeys.LYRICS_TAG_LINE_KEYWORDS] =
                 json.encodeToString(normalizeLyricsTagLineKeywords(it))
+        }
+        backup.annotationOptions?.let {
+            prefs[SettingsPreferenceKeys.ANNOTATION_OPTIONS] = json.encodeAnnotationOptions(it)
         }
         backup.lyricFormat?.let { prefs[SettingsPreferenceKeys.LYRIC_FORMAT] = it }
         backup.sortBy?.let { prefs[SettingsPreferenceKeys.SORT_BY] = it }

@@ -19,11 +19,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.R
+import com.lonx.lyrico.ui.components.dialog.MiuixDialogButton
 import com.lonx.lyrico.ui.components.sheet.MiuixBottomSheet
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.lonx.lyrico.ui.components.sheet.rememberSheetValue
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
@@ -35,19 +35,21 @@ internal fun BatchEditSaveMiuixSheet(
     onAbort: () -> Unit,
     onClose: () -> Unit
 ) {
-    val state by rememberUpdatedState(uiState)
+    val show = uiState.saveProgressBottomSheet
+    val state by rememberUpdatedState(rememberSheetValue(show, uiState))
+    val action by rememberUpdatedState(if (uiState.isSaving) onAbort else onClose)
     MiuixBottomSheet(
-        show = uiState.saveProgressBottomSheet,
+        show = show,
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
         allowDismiss = !uiState.isSaving,
         title = stringResource(R.string.batch_edit_title),
         footer = {
-            TextButton(
+            MiuixDialogButton(
                 text = stringResource(if (state.isSaving) R.string.action_abort else R.string.confirm),
-                onClick = { if (state.isSaving) onAbort() else onClose() },
+                onClick = { action() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true,
             )
         }
     ) {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,18 +51,17 @@ import com.lonx.lyrico.data.export.ExportDestination
 import com.lonx.lyrico.data.lyrics.LyricsOperation
 import com.lonx.lyrico.data.plugin.PluginSourceType
 import com.lonx.lyrico.data.settings.UiEngine
-import com.lonx.lyrico.data.song.search.LyricsSearchResult
 import com.lonx.lyrico.data.text.ConversionMode
 import com.lonx.lyrico.domain.artist.ArtistNameSplitter
 import com.lonx.lyrico.domain.poster.ArtistPosterGrouping
 import com.lonx.lyrico.domain.poster.ArtistPosterPages
 import com.lonx.lyrico.domain.poster.ResolvedArtistPoster
+import com.lonx.lyrico.platform.audio.PlaybackGain
 import com.lonx.lyrico.plugin.source.SearchSourceProvider
 import com.lonx.lyrico.ui.UiMessage
 import com.lonx.lyrico.ui.components.cover.rememberArtistPosterSource
 import com.lonx.lyrico.ui.components.dialog.YesNoDialog
 import com.lonx.lyrico.ui.components.editor.CustomTagInputDialog
-import com.lonx.lyrico.ui.components.editor.rememberEditorTextFieldState
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenu
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenuPosition
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenuStyle
@@ -72,58 +72,44 @@ import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
 import com.lonx.lyrico.ui.components.library.illustration.LoadErrorIllustration
 import com.lonx.lyrico.ui.components.lyrics.LyricsProcessingSheet
+import com.lonx.lyrico.ui.components.message.LocalTopMessages
+import com.lonx.lyrico.ui.components.message.MessageKind
+import com.lonx.lyrico.ui.components.message.TopMessage
+import com.lonx.lyrico.ui.components.message.TopMessageHandle
+import com.lonx.lyrico.ui.components.message.diagnosticMessage
 import com.lonx.lyrico.ui.components.poster.ArtistPosterMenu
 import com.lonx.lyrico.ui.components.poster.rememberArtistPosterMenuState
 import com.lonx.lyrico.ui.components.sheet.ExportDestinationBottomSheet
+import com.lonx.lyrico.ui.lyrics.rememberAnnotationDraft
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.EditFieldSettingsDestination
+import com.lonx.lyrico.ui.navigation.EditorResult
+import com.lonx.lyrico.ui.navigation.SearchCoverDestination
+import com.lonx.lyrico.ui.navigation.SearchLyricsDestination
+import com.lonx.lyrico.ui.navigation.SearchResultsDestination
+import com.lonx.lyrico.ui.playback.LocalPlayMusic
+import com.lonx.lyrico.ui.playback.PreviewSong
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.annotation.Destination
-import com.ramcosta.composedestinations.annotation.RootGraph
-import com.ramcosta.composedestinations.generated.destinations.EditFieldSettingsDestination
-import com.ramcosta.composedestinations.generated.destinations.SearchCoverDestination
-import com.ramcosta.composedestinations.generated.destinations.SearchLyricsDestination
-import com.ramcosta.composedestinations.generated.destinations.SearchResultsDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
-import com.ramcosta.composedestinations.result.ResultRecipient
-import com.ramcosta.composedestinations.result.onResult
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @OptIn(
     ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class
 )
 @Composable
-@Destination<RootGraph>(route = "edit_metadata")
-fun EditMetadataScreen(
-    navigator: DestinationsNavigator,
+internal fun EditMetadataScreen(
+    navigator: AppNavigator,
     songFileUri: String,
-    onCoverSearchResult: ResultRecipient<SearchCoverDestination, String>,
-    onLyricsResult: ResultRecipient<SearchResultsDestination, LyricsSearchResult>,
-    onLyricsSearchResult: ResultRecipient<SearchLyricsDestination, LyricsSearchResult>,
     externalEditRequestId: Long? = null,
 ) {
     val viewModel: EditMetadataViewModel = koinViewModel()
     val pictureEditor = viewModel.pictures
     val pictureRequests = pictureEditor.pendingRequests
-    val searchSourceProvider: SearchSourceProvider = koinInject()
-    val mainSearchSources by remember(searchSourceProvider) {
-        searchSourceProvider.observeSources(PluginSourceType.METADATA)
-    }.collectAsState(initial = emptyList())
-    val lyricsSearchSources by remember(searchSourceProvider) {
-        searchSourceProvider.observeSources(PluginSourceType.LYRICS)
-    }.collectAsState(initial = emptyList())
-    val coverSearchSources by remember(searchSourceProvider) {
-        searchSourceProvider.observeSources(PluginSourceType.COVER)
-    }.collectAsState(initial = emptyList())
     val uiState by viewModel.uiState.collectAsState()
-    // 字段顺序与显隐来自「编辑字段」配置；字段块按该配置的顺序渲染。
-    val visibleFields by viewModel.visibleFields.collectAsState()
-    val collapsedFields by viewModel.collapsedFields.collectAsState()
     var pendingDeleteCustomTag by remember { mutableStateOf<String?>(null) }
+    val playMusic = LocalPlayMusic.current
     val originalTagData = uiState.originalTagData
     val editingTagData = uiState.editingTagData
     val fieldUndo = remember(songFileUri) { EditMetadataUndoState() }
@@ -138,19 +124,23 @@ fun EditMetadataScreen(
      * 若这里再让取图链路按自己的规则找一次内嵌图，两边对「描述为空」的旧图会给出不同答案，
      * 多艺术家时就会出现几位艺术家显示同一张图、各自的海报文件永远查不到。
      */
-    fun artistPosterFileRequest(artistName: String) = CoverRequest(
-        uri = songFileUri.toUri(),
-        lastUpdate = 0L,
-        pictureType = AudioPictureType.Artist,
-        fallbackPictureTypes = listOf(AudioPictureType.LeadArtist, AudioPictureType.Band),
-        // 外置海报只是内嵌艺术家海报缺失时的兜底，不要退化成普通封面
-        fallbackToAny = false,
-        skipEmbeddedPictures = true,
-        artistName = artistName.takeIf { it.isNotBlank() },
-        artistPosterFolders = listOfNotNull(artistPosterSource.folder),
-        artistPosterRevision = artistPosterSource.revision
-    )
-    val snackbarHostState = remember { SnackbarHostState() }
+    fun artistPosterFileRequest(artistName: String): CoverRequest? {
+        if (artistName.isBlank()) return null
+        val folder = artistPosterSource?.folder ?: return null
+        return CoverRequest(
+            uri = songFileUri.toUri(),
+            lastUpdate = 0L,
+            pictureType = AudioPictureType.Artist,
+            fallbackPictureTypes = listOf(AudioPictureType.LeadArtist, AudioPictureType.Band),
+            // 外置海报只是内嵌艺术家海报缺失时的兜底，不要退化成普通封面
+            fallbackToAny = false,
+            skipEmbeddedPictures = true,
+            artistName = artistName,
+            artistPosterFolders = listOf(folder),
+            artistPosterRevision = artistPosterSource.revision
+        )
+    }
+    val messages = LocalTopMessages.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val activity = context as Activity
@@ -160,8 +150,8 @@ fun EditMetadataScreen(
                 requestId = externalEditRequestId,
                 saved = saved,
             )
-        } else if (!navigator.popBackStack()) {
-            activity.finish()
+        } else {
+            navigator.back()
         }
     }
     // 艺术家字段按「艺术家拆分规则」拆成一个个艺术家；艺术家海报用图片描述记录归属
@@ -170,20 +160,41 @@ fun EditMetadataScreen(
         ArtistNameSplitter.splitArtists(editingTagData?.artist, artistSplitConfig)
     }
     // 标签里的所有艺术家图片，以及每张图片归属的艺术家
-    val artistPictureEntries = ArtistPosterGrouping.entries(
-        pictures = editingTagData?.pictures.orEmpty(),
-        artistNames = artistNames
+    val pictures = editingTagData?.pictures.orEmpty()
+    val originalPictures = originalTagData?.pictures.orEmpty()
+    val artistPictureEntries = remember(pictures, artistNames) {
+        ArtistPosterGrouping.entries(pictures, artistNames)
+    }
+    val originalArtistPictures = remember(originalPictures) {
+        originalPictures.filter { it.type in artistPictureTypes }
+    }
+    val artistPages = remember(pictures, originalPictures, artistNames) {
+        ArtistPosterPages.build(pictures, originalPictures, artistNames)
+    }
+    fun previewSong() = PreviewSong(
+        uri = songFileUri,
+        title = editingTagData?.title?.takeIf { it.isNotBlank() } ?: uiState.fileName.orEmpty(),
+        artist = editingTagData?.artist.orEmpty(),
+        album = editingTagData?.album.orEmpty(),
+        durationMs = originalTagData?.durationMilliseconds?.toLong() ?: 0L,
+        cover = uiState.coverUri,
+        gain = PlaybackGain(editingTagData),
     )
-    val originalArtistPictures = originalTagData?.pictures.orEmpty()
-        .filter { it.type in artistPictureTypes }
-    // 一位艺术家一个海报位：内嵌海报优先，没有的交给外置海报文件夹
-    val artistPages = ArtistPosterPages.build(
-        pictures = editingTagData?.pictures.orEmpty(),
-        original = originalTagData?.pictures.orEmpty(),
-        artistNames = artistNames
-    )
+
+    fun searchLyrics() {
+        navigator.navigate(
+            SearchLyricsDestination(
+                title = editingTagData?.title.orEmpty(),
+                artist = editingTagData?.artist.orEmpty(),
+                album = editingTagData?.album.orEmpty(),
+                date = editingTagData?.date.orEmpty(),
+                songLanguage = editingTagData?.language,
+            ),
+            searchSong = previewSong(),
+        )
+    }
+
     // BottomSheet 状态
-    var showOffsetSheet by remember { mutableStateOf(false) }
     var showCoverOptionsSheet by remember { mutableStateOf(false) }
     var showLyricsActionBottomSheet by remember { mutableStateOf(false) }
     var showLyricsExportDestinationSheet by remember { mutableStateOf(false) }
@@ -202,7 +213,6 @@ fun EditMetadataScreen(
     // 艺术家海报的菜单与选择面板由组件自己管理
     val artistPosterMenu = rememberArtistPosterMenuState()
     var addPosterArtistName by remember { mutableStateOf<String?>(null) }
-    val currentShiftOffset by viewModel.currentShiftOffset.collectAsState()
 
     val clipboardManager = LocalClipboard.current
 
@@ -257,7 +267,7 @@ fun EditMetadataScreen(
     val imeVisible = WindowInsets.isImeVisible
     val isFloatingToolbarVisible = !imeVisible
 
-    val picturePages = buildList {
+    val pictureSlots = buildList {
         add(
             PicturePagerItem(
                 label = stringResource(R.string.label_cover),
@@ -324,27 +334,17 @@ fun EditMetadataScreen(
         }
     }
     // 封面区轮播：第 0 页是封面，其后每页对应一位艺术家的海报位
-    val coverPagerState = rememberPagerState(pageCount = { picturePages.size })
+    val coverPagerState = rememberPagerState(pageCount = { pictureSlots.size })
     val currentArtistPage = artistPages.getOrNull(coverPagerState.currentPage - 1)
-    val externalPosterRequest = currentArtistPage?.takeIf { it.showExternalPoster }
-        ?.let { artistPosterFileRequest(it.artistName) }
     val posterReader: ArtistPosterReader = org.koin.compose.koinInject()
-    var externalPoster by remember(externalPosterRequest) { mutableStateOf<ResolvedArtistPoster.File?>(null) }
-    LaunchedEffect(externalPosterRequest) {
-        externalPoster = try {
-            externalPosterRequest?.let { posterReader.resolve(it, strict = true) as? ResolvedArtistPoster.File }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("EditMetadata", "Cannot resolve external artist poster", e)
-            null
-        }
-    }
+    val picturePages = rememberPicturePages(
+        pictureSlots,
+        setOf(coverPagerState.currentPage, coverPagerState.settledPage, coverPagerState.targetPage),
+    ) { request -> posterReader.resolve(request, strict = true) as? ResolvedArtistPoster.File }
+    val externalPoster = picturePages.getOrNull(coverPagerState.currentPage)?.source as? ResolvedArtistPoster.File
     val posterFileEditor: com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterEditViewModel = koinViewModel()
     val posterFileEditState by posterFileEditor.state.collectAsState()
     var pendingPosterFileDelete by remember { mutableStateOf<ResolvedArtistPoster.File?>(null) }
-
-    val showPosterText = rememberPosterMessage(snackbarHostState)
 
     // 各种 Launcher
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -357,13 +357,15 @@ fun EditMetadataScreen(
 
     fun showPosterMessage(message: UiMessage) {
         val text = message.asString(context) ?: return
-        showPosterText(text)
+        val saved = (message as? UiMessage.StringResource)?.resId == R.string.msg_artist_poster_saved_to_folder
+        if (saved) messages.show(TopMessage(text, MessageKind.Success, durationMillis = 4500L))
+        else messages.show(text, MessageKind.Error)
     }
 
     com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterPickerHost(
         show = addPosterArtistName != null,
         artistName = addPosterArtistName.orEmpty(),
-        posterFolder = artistPosterSource.folder,
+        posterSettings = artistPosterSource,
         onDismissRequest = { addPosterArtistName = null },
         embedSummary = stringResource(R.string.artist_poster_embed_current_song_summary),
         enabled = !uiState.isSaving && !uiState.isSavingArtistPoster,
@@ -406,8 +408,8 @@ fun EditMetadataScreen(
                 bitmapToCrop = bitmap
                 showCropSheet = true
             } else {
-                snackbarHostState.showSnackbar(context.getString(
-                    if (request is CropRequest.Cover) R.string.msg_read_cover_failed else R.string.msg_read_artist_image_failed))
+                val error = if (request is CropRequest.Cover) R.string.msg_read_cover_failed else R.string.msg_read_artist_image_failed
+                messages.show(context.getString(error), MessageKind.Error)
             }
         }
     }
@@ -416,7 +418,9 @@ fun EditMetadataScreen(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         viewModel.onWritePermissionResult(result.resultCode == Activity.RESULT_OK)
-        if (result.resultCode != Activity.RESULT_OK) scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.permission_denied_cannot_save)) }
+        if (result.resultCode != Activity.RESULT_OK) {
+            messages.show(context.getString(R.string.permission_denied_cannot_save), MessageKind.Error)
+        }
     }
 
     // 导入歌词文件选择器
@@ -480,13 +484,15 @@ fun EditMetadataScreen(
     )
 
     // 事件监听
-    onLyricsResult.onResult { result -> viewModel.updateMetadataFromSearchResult(result) }
-    onLyricsSearchResult.onResult { result -> viewModel.updateMetadataFromSearchResult(result) }
-
-    onCoverSearchResult.onResult { result ->
-        val ticket = pictureRequests.coverSearch
-        pictureRequests.coverSearch = null
-        if (ticket != null && pictureEditor.isCurrent(ticket)) pictureEditor.updateCover(result)
+    val searchResult = navigator.editorResult
+    LaunchedEffect(searchResult, uiState.songInfo?.uriString) {
+        if (uiState.songInfo?.uriString != songFileUri) return@LaunchedEffect
+        when (searchResult) {
+            null -> return@LaunchedEffect
+            is EditorResult.Metadata -> viewModel.updateMetadataFromSearchResult(searchResult.value)
+            is EditorResult.Cover -> pictureEditor.applyCoverSearchResult(searchResult.url)
+        }
+        navigator.consumeEditorResult()
     }
     LaunchedEffect(uiState.permissionIntentSender) {
         uiState.permissionIntentSender?.let { intentSender ->
@@ -497,35 +503,16 @@ fun EditMetadataScreen(
 
     LaunchedEffect(songFileUri) { viewModel.readMetadata(songFileUri) }
 
-    LaunchedEffect(uiState.saveSuccess) {
-        uiState.saveSuccess?.let { success ->
-            val message = if (success) {
-                context.getString(R.string.msg_save_success)
-            } else {
-                context.getString(
-                    R.string.msg_save_failed_with_reason,
-                    uiState.saveFailureMessage?.asString(context) ?: context.getString(R.string.unknown_error_simple)
-                )
-            }
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    message = message,
-                    withDismissAction = !success,
-                    duration = if (success) SnackbarDuration.Short else SnackbarDuration.Indefinite
-                )
-            }
-            viewModel.clearSaveStatus()
-            if (success) {
-                closeEditor(saved = true)
-            }
-        }
+    MetadataSaveEffect(songFileUri, externalEditRequestId, uiState.saveSuccess, uiState.saveFailureMessage) { success ->
+        viewModel.clearSaveStatus()
+        if (success) closeEditor(saved = true)
     }
 
     LaunchedEffect(uiState.exportLyricsResult) {
         uiState.exportLyricsResult?.let { success ->
             val msg =
                 if (success) R.string.msg_export_lyrics_success else R.string.msg_export_lyrics_failed
-            scope.launch { snackbarHostState.showSnackbar(context.getString(msg)) }
+            messages.show(context.getString(msg), if (success) MessageKind.Success else MessageKind.Error)
             viewModel.clearExportLyricsStatus()
         }
     }
@@ -536,7 +523,7 @@ fun EditMetadataScreen(
                 if (success) R.string.msg_picture_saved else R.string.msg_picture_save_failed,
                 context.getString(R.string.label_cover)
             )
-            scope.launch { snackbarHostState.showSnackbar(message) }
+            messages.show(message, if (success) MessageKind.Success else MessageKind.Error)
             pictureEditor.clearExportCoverStatus()
         }
     }
@@ -547,8 +534,20 @@ fun EditMetadataScreen(
                 if (success) R.string.msg_picture_saved else R.string.msg_picture_save_failed,
                 context.getString(R.string.label_artist_image)
             )
-            scope.launch { snackbarHostState.showSnackbar(message) }
+            messages.show(message, if (success) MessageKind.Success else MessageKind.Error)
             pictureEditor.clearExportArtistImageStatus()
+        }
+    }
+
+    LaunchedEffect(uiState.annotationMessage) {
+        uiState.annotationMessage?.let { id ->
+            val kind = when (id) {
+                R.string.annotation_generated -> MessageKind.Success
+                R.string.annotation_failed -> MessageKind.Error
+                else -> MessageKind.Info
+            }
+            messages.show(context.getString(id), kind)
+            viewModel.clearAnnotationMessage()
         }
     }
 
@@ -556,15 +555,19 @@ fun EditMetadataScreen(
         uiState.importLyricsResult?.let { success ->
             val msg =
                 if (success) R.string.msg_import_lyrics_success else R.string.msg_import_lyrics_failed
-            scope.launch { snackbarHostState.showSnackbar(context.getString(msg)) }
+            messages.show(context.getString(msg), if (success) MessageKind.Success else MessageKind.Error)
             viewModel.clearImportLyricsStatus()
         }
     }
 
     LaunchedEffect(uiState.replayGainScanMessage) {
         uiState.replayGainScanMessage?.let { message ->
-            scope.launch {
-                message.asString(context)?.let { it1 -> snackbarHostState.showSnackbar(it1) }
+            message.asString(context)?.let { text ->
+                when ((message as? UiMessage.StringResource)?.resId) {
+                    R.string.replay_gain_calculate_success -> messages.show(text, MessageKind.Success)
+                    R.string.replay_gain_calculate_cancelled -> messages.show(text)
+                    else -> messages.show(diagnosticMessage(text))
+                }
             }
             viewModel.clearReplayGainScanMessage()
         }
@@ -572,8 +575,12 @@ fun EditMetadataScreen(
 
     LaunchedEffect(uiState.sameAlbumCoverMessage) {
         uiState.sameAlbumCoverMessage?.let { message ->
-            scope.launch {
-                message.asString(context)?.let { it1 -> snackbarHostState.showSnackbar(it1) }
+            message.asString(context)?.let { text ->
+                when ((message as? UiMessage.StringResource)?.resId) {
+                    R.string.msg_same_album_cover_applied -> messages.show(text, MessageKind.Success)
+                    R.string.msg_no_same_album_cover_found -> messages.hint(text)
+                    else -> messages.show(text, MessageKind.Error)
+                }
             }
             pictureEditor.clearSameAlbumCoverMessage()
         }
@@ -607,193 +614,12 @@ fun EditMetadataScreen(
         return
     }
 
-    val titleState = rememberEditorTextFieldState(
-        value = editingTagData?.title.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(title = it) } }
-    )
-
-    val artistState = rememberEditorTextFieldState(
-        value = editingTagData?.artist.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(artist = it) } }
-    )
-
-    val albumArtistState = rememberEditorTextFieldState(
-        value = editingTagData?.albumArtist.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(albumArtist = it) } }
-    )
-
-    val albumState = rememberEditorTextFieldState(
-        value = editingTagData?.album.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(album = it) } }
-    )
-
-    val dateState = rememberEditorTextFieldState(
-        value = editingTagData?.date.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(date = it) } }
-    )
-
-    val languageState = rememberEditorTextFieldState(
-        value = editingTagData?.language.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(language = it) } }
-    )
-
-    val genreState = rememberEditorTextFieldState(
-        value = editingTagData?.genre.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(genre = it) } }
-    )
-
-    val trackNumberState = rememberEditorTextFieldState(
-        value = editingTagData?.trackNumber.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(trackNumber = it) } }
-    )
-
-    val discNumberState = rememberEditorTextFieldState(
-        value = editingTagData?.discNumber?.toString().orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(discNumber = it.toIntOrNull()) } }
-    )
-
-    val composerState = rememberEditorTextFieldState(
-        value = editingTagData?.composer.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(composer = it) } }
-    )
-
-    val lyricistState = rememberEditorTextFieldState(
-        value = editingTagData?.lyricist.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(lyricist = it) } }
-    )
-
-    val copyrightState = rememberEditorTextFieldState(
-        value = editingTagData?.copyright.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(copyright = it) } }
-    )
-
-    val commentState = rememberEditorTextFieldState(
-        value = editingTagData?.comment.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(comment = it) } }
-    )
-
-    val replayGainTrackGainState = rememberEditorTextFieldState(
-        value = editingTagData?.replayGainTrackGain.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(replayGainTrackGain = it) } }
-    )
-
-    val replayGainTrackPeakState = rememberEditorTextFieldState(
-        value = editingTagData?.replayGainTrackPeak.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(replayGainTrackPeak = it) } }
-    )
-
-    val replayGainAlbumGainState = rememberEditorTextFieldState(
-        value = editingTagData?.replayGainAlbumGain.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(replayGainAlbumGain = it) } }
-    )
-
-    val replayGainAlbumPeakState = rememberEditorTextFieldState(
-        value = editingTagData?.replayGainAlbumPeak.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(replayGainAlbumPeak = it) } }
-    )
-
-    val replayGainReferenceLoudnessState = rememberEditorTextFieldState(
-        value = editingTagData?.replayGainReferenceLoudness.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(replayGainReferenceLoudness = it) } }
-    )
-
-    val lyricsState = rememberEditorTextFieldState(
-        value = editingTagData?.lyrics.orEmpty(),
-        onValueChange = { viewModel.updateTag { copy(lyrics = it) } }
-    )
-
-    // 文本输入的状态与读写映射；显示顺序只由 visibleFields 决定。
-    val simpleTextFields = remember(
-        titleState, artistState, albumArtistState, albumState, dateState, languageState,
-        genreState, composerState, lyricistState, copyrightState, commentState,
-        replayGainTrackGainState, replayGainTrackPeakState, replayGainAlbumGainState,
-        replayGainAlbumPeakState, replayGainReferenceLoudnessState,
-    ) {
-        mapOf(
-            "title" to SimpleTextField(
-                state = titleState,
-                valueOf = { it.title },
-                write = { value -> copy(title = value) },
-            ),
-            "artist" to SimpleTextField(
-                state = artistState,
-                valueOf = { it.artist },
-                write = { value -> copy(artist = value) },
-            ),
-            "album_artist" to SimpleTextField(
-                state = albumArtistState,
-                valueOf = { it.albumArtist },
-                write = { value -> copy(albumArtist = value) },
-            ),
-            "album" to SimpleTextField(
-                state = albumState,
-                valueOf = { it.album },
-                write = { value -> copy(album = value) },
-            ),
-            "date" to SimpleTextField(
-                state = dateState,
-                valueOf = { it.date },
-                write = { value -> copy(date = value) },
-            ),
-            "language" to SimpleTextField(
-                state = languageState,
-                valueOf = { it.language },
-                write = { value -> copy(language = value) },
-            ),
-            "genre" to SimpleTextField(
-                state = genreState,
-                valueOf = { it.genre },
-                write = { value -> copy(genre = value) },
-            ),
-            "composer" to SimpleTextField(
-                state = composerState,
-                valueOf = { it.composer },
-                write = { value -> copy(composer = value) },
-            ),
-            "lyricist" to SimpleTextField(
-                state = lyricistState,
-                valueOf = { it.lyricist },
-                write = { value -> copy(lyricist = value) },
-            ),
-            "copyright" to SimpleTextField(
-                state = copyrightState,
-                valueOf = { it.copyright },
-                write = { value -> copy(copyright = value) },
-            ),
-            "comment" to SimpleTextField(
-                state = commentState,
-                valueOf = { it.comment },
-                write = { value -> copy(comment = value) },
-            ),
-            "track_gain" to SimpleTextField(
-                state = replayGainTrackGainState,
-                valueOf = { it.replayGainTrackGain },
-                write = { value -> copy(replayGainTrackGain = value) },
-            ),
-            "track_peak" to SimpleTextField(
-                state = replayGainTrackPeakState,
-                valueOf = { it.replayGainTrackPeak },
-                write = { value -> copy(replayGainTrackPeak = value) },
-            ),
-            "album_gain" to SimpleTextField(
-                state = replayGainAlbumGainState,
-                valueOf = { it.replayGainAlbumGain },
-                write = { value -> copy(replayGainAlbumGain = value) },
-            ),
-            "album_peak" to SimpleTextField(
-                state = replayGainAlbumPeakState,
-                valueOf = { it.replayGainAlbumPeak },
-                write = { value -> copy(replayGainAlbumPeak = value) },
-            ),
-            "reference_loudness" to SimpleTextField(
-                state = replayGainReferenceLoudnessState,
-                valueOf = { it.replayGainReferenceLoudness },
-                write = { value -> copy(replayGainReferenceLoudness = value) },
-            ),
-        )
-    }
-
-    val fieldBlocks = remember(visibleFields) { visibleFields.toEditFieldBlocks() }
+    val searchSourceProvider: SearchSourceProvider = koinInject()
+    val searchTypes by remember(searchSourceProvider) {
+        searchSourceProvider.observeAvailableTypes()
+    }.collectAsState(initial = emptySet())
+    val editorFields by viewModel.editorFields.collectAsState()
+    val fieldBlocks = remember(editorFields.visible) { editorFields.visible.toEditFieldBlocks() }
     YesNoDialog(
         show = pendingDeleteCustomTag != null,
         title = stringResource(R.string.custom_tag_delete_title),
@@ -804,20 +630,17 @@ fun EditMetadataScreen(
     )
 
     val fieldsState = EditMetadataFieldsState(
-        collapsedFields = collapsedFields,
+        collapsedFields = editorFields.collapsed,
         uiState = uiState,
         editingTagData = editingTagData,
         originalTagData = originalTagData,
         fieldBlocks = fieldBlocks,
-        simpleTextFields = simpleTextFields,
-        lyricsState = lyricsState,
-        trackNumberState = trackNumberState,
-        discNumberState = discNumberState,
         picturePages = picturePages,
         coverPagerState = coverPagerState,
         fieldUndo = fieldUndo,
     )
     val fieldsActions = EditMetadataFieldsActions(
+        onUpdateTag = viewModel::updateTag,
         onCustomValueChange = viewModel::updateCustomFieldValue,
         onFieldExpandedChange = viewModel::setFieldExpanded,
         onCustomRemove = { pendingDeleteCustomTag = it },
@@ -881,13 +704,11 @@ fun EditMetadataScreen(
         if (editingTagData != null) count += 3 // 歌词操作、封面操作、艺术家图片操作
         count
     }
-    val snackbarHost: @Composable () -> Unit = { SnackbarHost(snackbarHostState) }
+
     val fabStyle = ExpandableFabMenuStyle.default()
     val actionsFabBottomOffset = 48.dp
     val searchFabBottomOffset = actionsFabBottomOffset + fabStyle.mainFabSize + 12.dp
-    val searchMenuItemCount = remember(mainSearchSources, lyricsSearchSources, coverSearchSources) {
-        listOf(mainSearchSources, lyricsSearchSources, coverSearchSources).count { it.isNotEmpty() }
-    }
+    val searchMenuItemCount = searchTypes.size
     // Keep FAB clearance stable across IME changes so the list's scroll range does not jump.
     // System insets are added by each page scaffold.
     val highestFabOffset = if (searchMenuItemCount > 0) searchFabBottomOffset else actionsFabBottomOffset
@@ -907,7 +728,7 @@ fun EditMetadataScreen(
                 isSearchFabMenuExpanded = expanded
             }
         ) {
-            if (mainSearchSources.isNotEmpty()) {
+            if (PluginSourceType.METADATA in searchTypes) {
                 FabMenuItem(
                     label = stringResource(R.string.action_main_search),
                     icon = LucideIcons.Search,
@@ -920,29 +741,25 @@ fun EditMetadataScreen(
                         } else {
                             uiState.songInfo?.tagData?.fileName?.substringBeforeLast(".") ?: ""
                         }
-                        navigator.navigate(SearchResultsDestination(keyword))
+                        navigator.navigate(
+                            SearchResultsDestination(keyword, songLanguage = editingTagData?.language),
+                            searchSong = previewSong(),
+                        )
                     }
                 )
             }
-            if (lyricsSearchSources.isNotEmpty()) {
+            if (PluginSourceType.LYRICS in searchTypes) {
                 FabMenuItem(
                     label = stringResource(R.string.action_search_lyrics),
                     icon = LucideIcons.Captions,
                     iconTint = FabIconColors.cyan,
                     onClick = {
                         isSearchFabMenuExpanded = false
-                        navigator.navigate(
-                            SearchLyricsDestination(
-                                title = editingTagData?.title.orEmpty(),
-                                artist = editingTagData?.artist.orEmpty(),
-                                album = editingTagData?.album.orEmpty(),
-                                date = editingTagData?.date.orEmpty()
-                            )
-                        )
+                        searchLyrics()
                     }
                 )
             }
-            if (coverSearchSources.isNotEmpty()) {
+            if (PluginSourceType.COVER in searchTypes) {
                 FabMenuItem(
                     label = stringResource(R.string.action_search_cover),
                     icon = LucideIcons.ImageSearch,
@@ -1027,7 +844,10 @@ fun EditMetadataScreen(
             iconTint = FabIconColors.amber,
             onClick = {
                 isFabMenuExpanded = false
-                viewModel.play(context)
+                playMusic(previewSong().copy(
+                    draftLyrics = editingTagData?.lyrics.orEmpty(),
+                    audition = viewModel.lyricsAudition(fromSheet = false),
+                ))
             }
         )
 
@@ -1048,7 +868,6 @@ fun EditMetadataScreen(
         fabBottomPadding = fabBottomPadding,
         onBack = onBack,
         onSave = viewModel::saveMetadata,
-        snackbarHost = snackbarHost,
         fields = fields,
         onCalculateReplayGain = viewModel::calculateReplayGain,
         onCancelReplayGain = viewModel::cancelScan,
@@ -1059,17 +878,10 @@ fun EditMetadataScreen(
     LyricsActionSheet(
         show = showLyricsActionBottomSheet,
         onDismissRequest = { showLyricsActionBottomSheet = false },
-        hasLyricsSearchSources = lyricsSearchSources.isNotEmpty(),
+        hasLyricsSearchSources = PluginSourceType.LYRICS in searchTypes,
         onSearchLyrics = {
             showLyricsActionBottomSheet = false
-            navigator.navigate(
-                SearchLyricsDestination(
-                    title = editingTagData?.title.orEmpty(),
-                    artist = editingTagData?.artist.orEmpty(),
-                    album = editingTagData?.album.orEmpty(),
-                    date = editingTagData?.date.orEmpty()
-                )
-            )
+            searchLyrics()
         },
         onImportLyrics = {
             showLyricsActionBottomSheet = false
@@ -1088,11 +900,10 @@ fun EditMetadataScreen(
             showLyricsActionBottomSheet = false
             viewModel.convertLyrics(ConversionMode.TRADITIONAL_TO_SIMPLIFIED)
         },
-        onAdjustOffset = {
+        onAdjustOffset = if (editorFields.canEditLyrics && uiState.canAdjustLyrics) ({
             showLyricsActionBottomSheet = false
-            viewModel.prepareLyricsOffset()
-            showOffsetSheet = true
-        },
+            viewModel.offsetEditor = viewModel.lyricsAudition(fromSheet = true)
+        }) else null,
         onConvertFormat = {
             showLyricsActionBottomSheet = false
             lyricsOperation = LyricsOperation.CONVERT
@@ -1123,7 +934,7 @@ fun EditMetadataScreen(
     CoverOptionsSheet(
         show = showCoverOptionsSheet,
         onDismissRequest = { showCoverOptionsSheet = false },
-        hasCoverSearchSources = coverSearchSources.isNotEmpty(),
+        hasCoverSearchSources = PluginSourceType.COVER in searchTypes,
         onSearchCover = {
             val keyword = if (!editingTagData?.title.isNullOrEmpty()) {
                 if (editingTagData.artist.isNullOrEmpty()) editingTagData.title!!
@@ -1214,11 +1025,7 @@ fun EditMetadataScreen(
             }
         },
         onMissingArtist = {
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    context.getString(R.string.msg_artist_field_empty_for_poster)
-                )
-            }
+            messages.hint(context.getString(R.string.msg_artist_field_empty_for_poster))
         },
     )
     YesNoDialog(
@@ -1251,11 +1058,9 @@ fun EditMetadataScreen(
     )
     // 偏移调整 BottomSheet
     LyricsOffsetSheet(
-        show = showOffsetSheet,
-        onDismissRequest = { showOffsetSheet = false },
-        lyricsText = editingTagData?.lyrics.orEmpty(),
-        currentOffset = currentShiftOffset,
-        onOffsetChange = { viewModel.applyLyricsOffset(it) }
+        editor = viewModel.offsetEditor,
+        onDismiss = { viewModel.offsetEditor = null },
+        onListen = { playMusic(previewSong().copy(audition = it)) },
     )
     // 目标艺术家已有海报：交换归属，还是把原来那张替换掉
     ArtistImageConflictDialog(
@@ -1278,6 +1083,11 @@ fun EditMetadataScreen(
         show = showLyricsProcessingSheet,
         raw = editingTagData?.lyrics.orEmpty(),
         operation = lyricsOperation,
+        annotation = rememberAnnotationDraft(
+            active = showLyricsProcessingSheet && lyricsOperation == LyricsOperation.ANNOTATE,
+            raw = editingTagData?.lyrics.orEmpty(),
+            songLanguage = editingTagData?.language,
+        ),
         onDismiss = { showLyricsProcessingSheet = false },
         onConfirm = { options ->
             viewModel.processLyrics(options)
@@ -1287,11 +1097,39 @@ fun EditMetadataScreen(
 }
 
 @Composable
-private fun rememberPosterMessage(snackbarHostState: SnackbarHostState): (String) -> Unit =
-    when (LocalUiEngine.current) {
-        UiEngine.SALT -> rememberPosterMessageSalt()
-        UiEngine.MIUIX -> rememberPosterMessageMiuix(snackbarHostState)
+internal fun MetadataSaveEffect(
+    songFileUri: String,
+    externalEditRequestId: Long?,
+    saveSuccess: Boolean?,
+    failureMessage: UiMessage?,
+    onResult: (Boolean) -> Unit,
+) {
+    val messages = LocalTopMessages.current
+    val failure = remember(messages, songFileUri, externalEditRequestId) {
+        mutableStateOf<TopMessageHandle?>(null)
     }
+    DisposableEffect(failure) {
+        onDispose { failure.value?.dismiss() }
+    }
+    val reason = if (saveSuccess == false) {
+        stringResource(
+            R.string.msg_save_failed_with_reason,
+            failureMessage?.asString() ?: stringResource(R.string.unknown_error_simple),
+        )
+    } else null
+    LaunchedEffect(failure, saveSuccess, reason) {
+        if (saveSuccess == null) return@LaunchedEffect
+        if (reason == null) {
+            failure.value?.dismiss()
+        } else {
+            val message = diagnosticMessage(reason, durationMillis = null)
+            if (failure.value?.update(message) != true) {
+                failure.value = messages.show(message) { failure.value = null }
+            }
+        }
+        onResult(saveSuccess)
+    }
+}
 
 @Composable
 private fun EditMetadataPage(
@@ -1300,7 +1138,6 @@ private fun EditMetadataPage(
     fabBottomPadding: Dp = 0.dp,
     onBack: () -> Unit = {},
     onSave: () -> Unit = {},
-    snackbarHost: @Composable () -> Unit = {},
     fields: LazyListScope.(@Composable () -> Unit) -> Unit = {},
     onCalculateReplayGain: () -> Unit = {},
     onCancelReplayGain: () -> Unit = {},
@@ -1309,11 +1146,11 @@ private fun EditMetadataPage(
 ) {
     when (LocalUiEngine.current) {
         UiEngine.SALT -> EditMetadataPageSalt(
-            title, uiState, fabBottomPadding, onBack, onSave, snackbarHost, fields,
+            title, uiState, fabBottomPadding, onBack, onSave, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
         UiEngine.MIUIX -> EditMetadataPageMiuix(
-            title, uiState, fabBottomPadding, onBack, onSave, snackbarHost, fields,
+            title, uiState, fabBottomPadding, onBack, onSave, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
     }

@@ -49,6 +49,7 @@ Lyrico 的在线音乐信息搜索采用插件化架构。搜索源插件以 Jav
 | [Salt Player](https://github.com/Moriafly/SaltPlayerSource) | 12.4.0-alpha01-2026091601+ |
 | [MD3Music](https://github.com/zzyoxml/md3Music)             | 5.5.0+                     |
 | [寻音](https://github.com/misaka10902/Megurine)             | 2.0.0-Rin+                     |
+| [Explayer](https://github.com/lwhhz/Explayer)                 | 1.4.8-pre.3+                   |
 
 ## 构建
 
@@ -87,6 +88,7 @@ git submodule update --init --recursive
 
 - `lyrico-app`：Android 应用主模块，包含 UI、音乐库、搜索、插件运行时和业务逻辑。
 - `lyrico-audiotag`：音频标签读写模块，封装底层音频元数据处理能力。
+- `lyrico-phonetics`：Kotlin/JVM 离线注音模块，内置由 [Lyrico-Dictionaries](https://github.com/Replica0110/Lyrico-Dictionaries) 生成的日语和粤语词典。
 - `docs`：VitePress 文档站点，包含使用指南、设置说明和插件开发文档。
 
 ## 维护取向

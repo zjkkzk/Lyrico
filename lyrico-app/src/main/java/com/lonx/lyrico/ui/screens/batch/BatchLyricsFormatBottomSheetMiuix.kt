@@ -20,11 +20,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.lyrics.LyricsOperation
+import com.lonx.lyrico.ui.components.dialog.MiuixDialogButton
 import com.lonx.lyrico.ui.components.progress.AppLinearProgressIndicator
 import com.lonx.lyrico.ui.components.sheet.ActionBottomSheet
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.lonx.lyrico.ui.components.sheet.rememberSheetValue
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
@@ -35,13 +35,15 @@ internal fun BatchLyricsFormatMiuixSheet(
     onDismissFinished: () -> Unit,
     onAbort: () -> Unit
 ) {
-    val state by rememberUpdatedState(uiState)
+    val show = uiState.showProgressDialog
+    val state by rememberUpdatedState(rememberSheetValue(show, uiState))
+    val action by rememberUpdatedState(if (uiState.isRunning) onAbort else onDismissRequest)
     ActionBottomSheet(
-        show = uiState.showProgressDialog,
+        show = show,
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
         allowDismiss = !uiState.isRunning,
-        title = stringResource(uiState.operation.titleRes),
+        title = stringResource(state.operation.titleRes),
         groupContent = true,
         scrollContent = false,
         content = {
@@ -79,11 +81,11 @@ internal fun BatchLyricsFormatMiuixSheet(
             }
         },
         footer = {
-            TextButton(
+            MiuixDialogButton(
                 text = stringResource(if (state.isRunning) R.string.action_abort else R.string.action_close),
-                onClick = { if (state.isRunning) onAbort() else onDismissRequest() },
+                onClick = { action() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true,
             )
         }
     )

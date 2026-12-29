@@ -1,24 +1,34 @@
 package com.lonx.lyrico.data.settings.backup
 
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.lonx.lyrico.data.batch.BatchMatchConfigDefaults
 import com.lonx.lyrico.data.editfield.EditFieldConfigJson
 import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
-import com.lonx.lyrico.data.settings.UiAppearanceSettings
-import com.lonx.lyrico.data.settings.MiuixTopBarEffect
-import com.lonx.lyrico.data.settings.SaltFloatingBarEffect
-import com.lonx.lyrico.data.settings.decodeUiAppearance
-import com.lonx.lyrico.data.settings.ArtistSplitConfig
-import com.lonx.lyrico.data.batch.BatchMatchConfigDefaults
+import com.lonx.lyrico.data.lyrics.AnnotationLanguage
+import com.lonx.lyrico.data.lyrics.AnnotationOptions
+import com.lonx.lyrico.data.lyrics.AnnotationOutput
+import com.lonx.lyrico.data.lyrics.AnnotationPolicy
+import com.lonx.lyrico.data.lyrics.JapaneseReading
 import com.lonx.lyrico.data.rename.CharacterMappingConfig
 import com.lonx.lyrico.data.rename.CharacterMappingDefaults
-import com.lonx.lyrico.data.settings.SettingsDefaults
-import com.lonx.lyrico.data.settings.SettingsPreferenceKeys
+import com.lonx.lyrico.data.settings.ArtistSplitConfig
+import com.lonx.lyrico.data.settings.MiuixTopBarEffect
 import com.lonx.lyrico.data.settings.NetworkProxyMode
 import com.lonx.lyrico.data.settings.NetworkProxyType
 import com.lonx.lyrico.data.settings.NetworkSettings
-import com.lonx.lyrico.data.settings.readNetworkSettings
+import com.lonx.lyrico.data.settings.PlaybackLyricsFont
+import com.lonx.lyrico.data.settings.PlaybackLyricsStyle
+import com.lonx.lyrico.data.settings.SaltFloatingBarEffect
+import com.lonx.lyrico.data.settings.SettingsDefaults
+import com.lonx.lyrico.data.settings.SettingsPreferenceKeys
+import com.lonx.lyrico.data.settings.UiAppearanceSettings
 import com.lonx.lyrico.data.settings.csvToIds
+import com.lonx.lyrico.data.settings.decodeAnnotationOptions
+import com.lonx.lyrico.data.settings.decodeUiAppearance
+import com.lonx.lyrico.data.settings.readNetworkSettings
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,19 +40,51 @@ class SettingsBackupMapperTest {
     private val mapper = SettingsBackupMapper(json)
 
     @Test
-    fun networkSettingsSurviveBackupExportAndRestore() {
-        val settings = NetworkSettings(17, 41, NetworkProxyMode.CUSTOM, NetworkProxyType.SOCKS, "localhost:1080")
-        val prefs = mutablePreferencesOf()
-        mapper.restore(json.decodeFromString<SettingsBackup>(json.encodeToString(SettingsBackup(networkSettings = settings))), prefs)
-        val backup = mapper.fromPreferences(
-            prefs,
-            CharacterMappingConfig(rules = CharacterMappingDefaults.ALL_BUILTIN_RULES),
-            BatchMatchConfigDefaults.DEFAULT_CONFIG,
-            ArtistSplitConfig(),
-            emptyList(),
+    fun annotationOptionsAndReadingsSurviveBackupAndLegacyImport() {
+        val options = AnnotationOptions(
+            enabled = true,
+            language = AnnotationLanguage.JAPANESE,
+            policy = AnnotationPolicy.FILL,
+            output = AnnotationOutput.BOTH,
+            followWords = false,
+            japanese = JapaneseReading.HIRAGANA,
+            tones = false,
+            japaneseOverrides = mapOf("宇宙" to "そら"),
+            cantoneseOverrides = mapOf("銀行" to "ngan4 hong4"),
+        )
+        val key = SettingsPreferenceKeys.ANNOTATION_OPTIONS
+        val source = mutablePreferencesOf(key to json.encodeToString(options))
+        val restored = restoreThroughJson(export(source))
+        assertEquals(options, json.decodeAnnotationOptions(restored[key]))
+        mapper.restore(json.decodeFromString<SettingsBackup>("{}"), restored)
+        assertEquals(options, json.decodeAnnotationOptions(restored[key]))
+        assertFalse(json.decodeAnnotationOptions(null).enabled)
+        assertFalse(json.decodeAnnotationOptions("""{"enabled":true,"output":"unknown"}""").enabled)
+    }
+
+    @Test
+    fun importedAndExistingReadingsUseTheSameRulesAsTheEditor() {
+        val options = AnnotationOptions(
+            enabled = true,
+            japaneseOverrides = mapOf(" 宇宙 " to " そら ", "日" to "hi"),
+            cantoneseOverrides = mapOf("銀行" to " NGAN4   hong4 ", "行" to "hong7", "天氣" to "tin1"),
+        )
+        val expected = options.copy(
+            japaneseOverrides = mapOf("宇宙" to "そら"),
+            cantoneseOverrides = mapOf("銀行" to "ngan4 hong4"),
         )
         val restored = mutablePreferencesOf()
-        mapper.restore(json.decodeFromString<SettingsBackup>(json.encodeToString(backup)), restored)
+        mapper.restore(SettingsBackup(annotationOptions = options), restored)
+        val stored = requireNotNull(restored[SettingsPreferenceKeys.ANNOTATION_OPTIONS])
+        assertEquals(expected, json.decodeFromString<AnnotationOptions>(stored))
+        assertEquals(expected, json.decodeAnnotationOptions(json.encodeToString(options)))
+    }
+
+    @Test
+    fun networkSettingsSurviveBackupExportAndRestore() {
+        val settings = NetworkSettings(17, 41, NetworkProxyMode.CUSTOM, NetworkProxyType.SOCKS, "localhost:1080")
+        val prefs = restoreThroughJson(SettingsBackup(networkSettings = settings))
+        val restored = restoreThroughJson(export(prefs))
         assertEquals(settings, json.readNetworkSettings(restored))
         mapper.restore(json.decodeFromString<SettingsBackup>("{}"), restored)
         assertEquals(settings, json.readNetworkSettings(restored))
@@ -73,15 +115,7 @@ class SettingsBackupMapperTest {
             ).toConfig(),
         )
         source[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS] = setOf("LYRICS", "COVER")
-        val backup = mapper.fromPreferences(
-            source,
-            CharacterMappingConfig(rules = CharacterMappingDefaults.ALL_BUILTIN_RULES),
-            BatchMatchConfigDefaults.DEFAULT_CONFIG,
-            ArtistSplitConfig(),
-            emptyList(),
-        )
-        val restoredPreferences = mutablePreferencesOf()
-        mapper.restore(json.decodeFromString<SettingsBackup>(json.encodeToString(backup)), restoredPreferences)
+        val restoredPreferences = restoreThroughJson(export(source))
 
         val restored = EditFieldConfigRepository.readConfig(restoredPreferences)
         assertEquals(setOf("lyrics", "tag:CATALOG_ID"), restored.collapsedFields)
@@ -92,7 +126,9 @@ class SettingsBackupMapperTest {
 
     @Test
     fun missingFieldsPreservePreferencesExceptEnabledSourcesFallback() {
+        val appearance = UiAppearanceSettings(saltFloatingBar = SaltFloatingBarEffect.BLUR)
         val prefs = mutablePreferencesOf(
+            SettingsPreferenceKeys.UI_APPEARANCE to json.encodeToString(appearance),
             SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS to setOf("LYRICS"),
             SettingsPreferenceKeys.SEARCH_PAGE_SIZE to 37,
             SettingsPreferenceKeys.KEY_THEME_COLOR to 0xFF3482FF.toInt(),
@@ -101,6 +137,7 @@ class SettingsBackupMapperTest {
 
         mapper.restore(json.decodeFromString<SettingsBackup>("{}"), prefs)
 
+        assertEquals(appearance, json.decodeUiAppearance(prefs[SettingsPreferenceKeys.UI_APPEARANCE]))
         assertEquals(setOf("LYRICS"), prefs[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS])
         assertEquals(37, prefs[SettingsPreferenceKeys.SEARCH_PAGE_SIZE])
         assertEquals(0xFF3482FF.toInt(), prefs[SettingsPreferenceKeys.KEY_THEME_COLOR])
@@ -185,13 +222,7 @@ class SettingsBackupMapperTest {
             SettingsPreferenceKeys.KEY_THEME_COLOR to 0xFF123456.toInt(),
         )
 
-        val backup = mapper.fromPreferences(
-            prefs,
-            CharacterMappingConfig(rules = CharacterMappingDefaults.ALL_BUILTIN_RULES),
-            BatchMatchConfigDefaults.DEFAULT_CONFIG,
-            ArtistSplitConfig(),
-            emptyList(),
-        )
+        val backup = export(prefs)
 
         assertEquals(0xFF123456.toInt(), backup.keyThemeColor)
         assertEquals(UiAppearanceSettings(), backup.uiAppearance)
@@ -203,25 +234,42 @@ class SettingsBackupMapperTest {
         val appearance = UiAppearanceSettings(
             miuixTopBar = MiuixTopBarEffect.GLASS_BLUR,
             saltFloatingBar = SaltFloatingBarEffect.TRANSPARENT,
+            playbackLyrics = PlaybackLyricsStyle(
+                sizeSp = 28, bold = false, font = PlaybackLyricsFont.MONOSPACE, ruby = false, translation = false,
+            ),
         )
         val prefs = mutablePreferencesOf(SettingsPreferenceKeys.UI_APPEARANCE to json.encodeToString(appearance))
-        val backup = mapper.fromPreferences(
-            prefs,
-            CharacterMappingConfig(rules = CharacterMappingDefaults.ALL_BUILTIN_RULES),
-            BatchMatchConfigDefaults.DEFAULT_CONFIG,
-            ArtistSplitConfig(),
-            emptyList(),
-        )
-        val restored = mutablePreferencesOf()
-        mapper.restore(json.decodeFromString<SettingsBackup>(json.encodeToString(backup)), restored)
+        val restored = restoreThroughJson(export(prefs))
         assertEquals(appearance, json.decodeUiAppearance(restored[SettingsPreferenceKeys.UI_APPEARANCE]))
     }
 
     @Test
-    fun backupWithoutAppearancePreservesCurrentChoices() {
-        val appearance = UiAppearanceSettings(saltFloatingBar = SaltFloatingBarEffect.BLUR)
-        val prefs = mutablePreferencesOf(SettingsPreferenceKeys.UI_APPEARANCE to json.encodeToString(appearance))
-        mapper.restore(json.decodeFromString<SettingsBackup>("{}"), prefs)
-        assertEquals(appearance, json.decodeUiAppearance(prefs[SettingsPreferenceKeys.UI_APPEARANCE]))
+    fun serifSwitchRestoresAsAFontInPreferencesAndBackups() {
+        for ((serif, font) in listOf(true to PlaybackLyricsFont.SERIF, false to PlaybackLyricsFont.DEFAULT)) {
+            val raw = """{"playbackLyrics":{"serif":$serif,"sizeSp":24,"bold":false}}"""
+            val expected = PlaybackLyricsStyle(sizeSp = 24, font = font, bold = false)
+            assertEquals(expected, json.decodeUiAppearance(raw).playbackLyrics)
+
+            val oldBackup = json.decodeFromString<SettingsBackup>("""{"ui_appearance":$raw}""")
+            val preferences = mutablePreferencesOf()
+            mapper.restore(oldBackup, preferences)
+            val restored = requireNotNull(preferences[SettingsPreferenceKeys.UI_APPEARANCE])
+            assertEquals(expected, json.decodeUiAppearance(restored).playbackLyrics)
+            assertFalse(restored.contains("\"serif\""))
+        }
+    }
+
+    private fun export(prefs: Preferences) = mapper.fromPreferences(
+        prefs,
+        CharacterMappingConfig(rules = CharacterMappingDefaults.ALL_BUILTIN_RULES),
+        BatchMatchConfigDefaults.DEFAULT_CONFIG,
+        ArtistSplitConfig(),
+        emptyList(),
+    )
+
+    private fun restoreThroughJson(backup: SettingsBackup): MutablePreferences {
+        val prefs = mutablePreferencesOf()
+        mapper.restore(json.decodeFromString<SettingsBackup>(json.encodeToString(backup)), prefs)
+        return prefs
     }
 }

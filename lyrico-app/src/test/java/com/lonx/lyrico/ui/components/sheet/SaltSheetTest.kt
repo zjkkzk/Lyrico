@@ -2,10 +2,13 @@ package com.lonx.lyrico.ui.components.sheet
 
 import android.app.Application
 import android.app.Dialog
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import androidx.activity.ComponentActivity
@@ -27,6 +30,10 @@ import androidx.compose.ui.platform.ComposeView
 import com.lonx.lyrico.data.settings.ThemeMode
 import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.ui.components.dialog.YesNoDialog
+import com.lonx.lyrico.ui.components.message.LocalMessageWindows
+import com.lonx.lyrico.ui.components.message.TopMessage
+import com.lonx.lyrico.ui.components.message.TopMessageHost
+import com.lonx.lyrico.ui.components.message.TopMessageState
 import com.lonx.lyrico.ui.theme.LocalUiEngine
 import com.lonx.lyrico.ui.theme.LyricoSaltTheme
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +54,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowApplication
 import org.robolectric.shadows.ShadowDialog
 import java.util.concurrent.TimeUnit
+
+private const val SETTLE_FRAMES = 24
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
@@ -271,6 +280,118 @@ class SaltSheetTest {
         }
     }
 
+    @Test
+    @Config(sdk = [28, 35])
+    fun sheetMessagesStayCenteredUntilTheLastExitFinishes() {
+        val messages = TopMessageState()
+        data class Frame(val alpha: Int, val centerY: Int)
+        val frames = mutableListOf<Frame>()
+        var overlay: ComposeView? = null
+        var scrimTaps = 0
+        var show by mutableStateOf(true)
+        withSheets(
+            content = {
+                TopMessageHost(messages) {
+                    SaltBottomSheet(show = show, onDismissRequest = { scrimTaps++ }) { BasicText("Details") }
+                }
+            },
+            afterFrame = frame@{
+                val content = ShadowDialog.getLatestDialog()?.window?.findViewById<ViewGroup>(android.R.id.content)
+                    ?: return@frame
+                overlay = content.getChildAt(content.childCount - 1) as? ComposeView
+                val view = overlay ?: return@frame
+                if (view.width == 0 || view.height == 0) return@frame
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                val vertical = IntArray(bitmap.height) { bitmap.getPixel(bitmap.width / 2, it) ushr 24 }
+                val alpha = vertical.max()
+                if (alpha > 8) {
+                    // Find the middle of the card even during a partial fade.
+                    val top = vertical.indexOfFirst { it > alpha / 2 }
+                    val bottom = vertical.indexOfLast { it > alpha / 2 }
+                    val y = (top + bottom) / 2
+                    val horizontal = IntArray(bitmap.width) { bitmap.getPixel(it, y) ushr 24 }
+                    val left = horizontal.indexOfFirst { it > alpha / 2 }
+                    val right = horizontal.indexOfLast { it > alpha / 2 }
+                    assertEquals(content.width / 2f, view.left + (left + right) / 2f, 2f)
+                    if (alpha == 255) {
+                        assertTrue(horizontal[left - 2] in 1..63)
+                        assertTrue(horizontal[right + 2] in 1..63)
+                    }
+                    frames += Frame(alpha, y)
+                }
+                bitmap.recycle()
+            },
+        ) { settle ->
+            val handle = messages.show(TopMessage("Installed", detail = "Plugin", durationMillis = null))
+            settle()
+            val shown = frames.last()
+            assertEquals(255, shown.alpha)
+            assertTrue(frames.any { it.alpha in 9..254 && it.centerY < shown.centerY })
+            val dialog = currentDialog()
+            tapDialog(dialog, 8f, shown.centerY.toFloat())
+            settle()
+            assertEquals(1, scrimTaps)
+            assertSame(handle, messages.visible.single())
+            frames.clear()
+            handle.update(TopMessage("A longer status update", durationMillis = null, showCloseButton = false))
+            settle()
+            assertEquals("The message must remain visible on every update frame", SETTLE_FRAMES, frames.size)
+            assertTrue("Updating a visible message must not fade it", frames.all { it.alpha == 255 })
+            val updated = frames.last()
+            frames.clear()
+            tapDialog(dialog, requireNotNull(dialog.window).decorView.width / 2f, updated.centerY.toFloat())
+            settle()
+            assertTrue("Tapping the card should dismiss the message", messages.visible.isEmpty())
+            assertTrue(frames.any { it.alpha in 9..254 && it.centerY < updated.centerY })
+            assertTrue(overlay == null)
+            assertEquals(1, scrimTaps)
+            assertSame(dialog, currentDialog())
+
+            // Moving an already visible message to a newly opened sheet must not replay its entrance.
+            show = false
+            settle()
+            messages.show("Closing")
+            settle()
+            frames.clear()
+            show = true
+            settle()
+            assertTrue(overlay != null)
+            assertTrue(frames.isNotEmpty() && frames.all { it.alpha == 255 })
+        }
+    }
+
+    @Test
+    fun messagesFollowTheFrontWindowWithoutRestartingTheTimer() {
+        val messages = TopMessageState()
+        var show by mutableStateOf(false)
+        var windowCount = 0
+        withSheets(content = {
+            TopMessageHost(messages) {
+                val windows = checkNotNull(LocalMessageWindows.current)
+                windowCount = windows.size
+                SaltBottomSheet(show = show, onDismissRequest = { show = false }) {
+                    BasicText("Song details")
+                }
+            }
+        }) { settle ->
+            val active = messages.show(TopMessage("Copied", durationMillis = 5000L))
+            settle()
+            show = true
+            settle()
+            assertEquals(1, windowCount)
+            assertSame(active, messages.visible.single())
+            shadowOf(Looper.getMainLooper()).idleFor(2200, TimeUnit.MILLISECONDS)
+            pressBack(currentDialog())
+            settle()
+            assertEquals(0, windowCount)
+            assertSame(active, messages.visible.single())
+            shadowOf(Looper.getMainLooper()).idleFor(2400, TimeUnit.MILLISECONDS)
+            settle()
+            assertTrue(messages.visible.isEmpty())
+        }
+    }
+
     private fun currentDialog(): Dialog = requireNotNull(ShadowDialog.getLatestDialog()).also {
         assertTrue(it.isShowing)
     }
@@ -282,9 +403,13 @@ class SaltSheetTest {
 
     private fun tapScrim(dialog: Dialog) {
         val decor = requireNotNull(dialog.window).decorView
+        tapDialog(dialog, decor.width / 2f, decor.height / 4f)
+    }
+
+    private fun tapDialog(dialog: Dialog, x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(now, now, action, decor.width / 2f, decor.height / 4f, 0)
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
             try {
                 dialog.dispatchTouchEvent(event)
             } finally {
@@ -306,7 +431,7 @@ class SaltSheetTest {
         var nanos = 0L
         fun settle() {
             // Advance both the Compose transition and the dialog window's main looper.
-            repeat(24) {
+            repeat(SETTLE_FRAMES) {
                 Snapshot.sendApplyNotifications()
                 shadowOf(Looper.getMainLooper()).idle()
                 clock.sendFrame(nanos)

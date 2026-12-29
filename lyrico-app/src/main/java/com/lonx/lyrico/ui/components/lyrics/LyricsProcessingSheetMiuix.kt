@@ -25,8 +25,7 @@ import com.lonx.lyrico.ui.components.button.PillButtonSize
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.input.ConcurrencyDropdown
 import com.lonx.lyrico.ui.components.input.MiuixListPopup
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
+import com.lonx.lyrico.ui.components.sheet.MiuixSheetCard
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -70,13 +69,12 @@ internal fun LyricsOrganizationMenuMiuix(
         MiuixListPopup(
             show = expanded,
             onDismissRequest = { onExpandedChange(false) },
-            items = listOf(LyricsOperation.SORT, LyricsOperation.REMOVE_EMPTY, LyricsOperation.REMOVE_TAGS)
-                .map { action ->
-                    DropdownItem(
-                        text = stringResource(action.titleRes),
-                        onClick = { onSelect(action) },
-                    )
-                },
+            items = organizationOperations.map { action ->
+                DropdownItem(
+                    text = stringResource(action.titleRes),
+                    onClick = { onSelect(action) },
+                )
+            },
         )
     }
 }
@@ -112,7 +110,7 @@ internal fun LyricsColumnCountSettingsMiuix(
     count: Int, mapping: LyricsColumnMapping, onMapping: (LyricsColumnMapping) -> Unit
 ) {
 
-    Card(colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)) {
+    MiuixSheetCard {
         Text(
             text = stringResource(if (count == 2) R.string.lyrics_two_columns else R.string.lyrics_three_columns),
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
@@ -150,10 +148,7 @@ internal fun LyricsConcurrencyMiuix(value: Int, onChange: (Int) -> Unit, header:
             onChange = onChange,
         )
     }
-    Card(
-        modifier = Modifier.padding(top = 12.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer),
-    ) { field() }
+    MiuixSheetCard(modifier = Modifier.padding(top = 12.dp)) { field() }
 }
 
 @Composable
@@ -164,7 +159,7 @@ internal fun LyricsOperationContentMiuix(
 ) {
 
     when (operation) {
-        LyricsOperation.CONVERT -> Card(colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)) {
+        LyricsOperation.CONVERT -> MiuixSheetCard {
             LyricsFormat.entries.forEach { format ->
                 RadioButtonPreference(title = stringResource(format.labelRes), selected = format == targetFormat,
                     onClick = { onFormat(format) })
@@ -172,6 +167,6 @@ internal fun LyricsOperationContentMiuix(
         }
         LyricsOperation.REMOVE_EMPTY -> LyricsHint(stringResource(R.string.lyrics_remove_empty_lines_manual_hint))
         LyricsOperation.REMOVE_TAGS -> LyricsHint(stringResource(R.string.lyrics_remove_tag_lines_settings_hint))
-        LyricsOperation.SORT -> Unit
+        LyricsOperation.SORT, LyricsOperation.ANNOTATE -> Unit
     }
 }

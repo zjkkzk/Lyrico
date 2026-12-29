@@ -1,17 +1,18 @@
 package com.lonx.lyrico.ui.screens.artist
 
 import android.app.Application
-import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lonx.audiotag.model.AudioPicture
 import com.lonx.audiotag.model.AudioPictureType
 import com.lonx.lyrico.R
 import com.lonx.lyrico.data.artwork.ArtistPosterFileWriter
+import com.lonx.lyrico.data.artwork.CoverCandidate
 import com.lonx.lyrico.data.db.dao.SongListRow
 import com.lonx.lyrico.data.db.entity.AlbumEntity
 import com.lonx.lyrico.data.db.entity.ArtistEntity
@@ -23,6 +24,7 @@ import com.lonx.lyrico.data.song.tag.AudioTagRepository
 import com.lonx.lyrico.domain.artist.ArtistNameSplitter
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsResult
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsUseCase
+import com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,16 +33,22 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 曲目与候选图片使用同一份索引快照，保留数据库的海报查找顺序。 */
+internal class ArtistTracks(val songs: List<SongListRow>) {
+    val candidates = songs.map { CoverCandidate(uri = it.uri.toUri(), lastUpdate = it.fileLastModified) }
+}
 
 /**
  * 一张已读入的待设置海报。字节只读一次：后续可能写入多首歌，也可能等待写入授权。
  */
-data class ArtistImageSource(
+private data class ArtistImageSource(
     val picture: AudioPicture,
     val fileName: String?
 )
@@ -90,29 +98,28 @@ class ArtistDetailViewModel(
             null
         )
 
-    val songs: StateFlow<List<SongListRow>> = libraryIndexRepository
+    internal val tracks: StateFlow<ArtistTracks?> = libraryIndexRepository
         .observeSongsByArtistId(artistId)
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            emptyList()
-        )
-
-    val albums: StateFlow<List<AlbumEntity>> = libraryIndexRepository
-        .observeAlbumsByArtistId(artistId)
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            emptyList()
-        )
-
-    /** 已配置的艺术家海报文件夹；界面用它决定「存进文件夹」是否已有去处。 */
-    val artistPosterFolder: StateFlow<String?> = settingsRepository.artistPosterFolder
+        .map { ArtistTracks(it) }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5000),
             null
         )
+
+    val albumGridColumns = settingsRepository.albumGridColumns
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 2)
+
+    val albums: StateFlow<List<AlbumEntity>?> = libraryIndexRepository
+        .observeAlbumsByArtistId(artistId)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            null
+        )
+
+    val artistPosterSettings = settingsRepository.artistPosterSettings
 
     /** 海报描述要与艺术家字段的拆分规则对齐，所以读同一份配置。 */
     private val artistSplitConfig = settingsRepository.artistSplitConfigFlow
@@ -126,16 +133,20 @@ class ArtistDetailViewModel(
     val artistPosterEmbedState: StateFlow<ArtistPosterEmbedUiState> = _artistPosterEmbedState.asStateFlow()
 
     private var artistPosterJob: Job? = null
+    private var pendingPosterWrite: (() -> Unit)? = null
 
     /**
      * 读取选图器返回的本地图片。URI 是单次授权，字节必须当场读出。
      */
-    fun prepareArtistImage(context: Context, uri: Uri, onReady: (ArtistImageSource) -> Unit) {
-        val appContext = context.applicationContext
-        viewModelScope.launch {
+    internal fun addArtistPoster(artistName: String, target: ArtistPosterTarget, uri: Uri) {
+        val name = artistName.trim()
+        if (name.isEmpty() || _artistPosterEmbedState.value.isRunning) return
+
+        _artistPosterEmbedState.value = ArtistPosterEmbedUiState(isRunning = true)
+        artistPosterJob = viewModelScope.launch {
             val source = withContext(Dispatchers.IO) {
                 try {
-                    val resolver = appContext.contentResolver
+                    val resolver = application.contentResolver
                     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                     if (bytes == null || bytes.isEmpty()) {
                         null
@@ -163,26 +174,47 @@ class ArtistDetailViewModel(
             }
 
             if (source == null) {
-                _artistPosterEmbedState.update {
-                    it.copy(message = resolvedMessage(R.string.msg_read_artist_image_failed))
-                }
+                _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
+                    message = resolvedMessage(R.string.msg_read_artist_image_failed)
+                )
+                return@launch
             }
-            if (source != null) onReady(source)
+            when (target) {
+                ArtistPosterTarget.EmbedIntoSongs -> {
+                    // 列表入口不订阅详情页的曲目缓存。每次新任务查询当前归属，授权重试沿用本次结果。
+                    val songs = try {
+                        libraryIndexRepository.observeSongsByArtistId(artistId).first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG, "读取艺术家曲目失败", e)
+                        _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
+                            message = resolvedMessage(R.string.msg_artist_poster_embed_failed)
+                        )
+                        return@launch
+                    }
+                    embedArtistImageForAllSongs(name, songs, source)
+                }
+                ArtistPosterTarget.SaveToFolder -> saveArtistImageToFolder(name, source)
+            }
         }
     }
 
     /**
      * 把 [source] 内嵌进这位艺术家的每一首歌。已是这张图的歌会跳过，授权后重跑只补未写的。
      */
-    fun embedArtistImageForAllSongs(
-        artistName: String,
+    private fun embedArtistImageForAllSongs(
+        name: String,
         targetSongs: List<SongListRow>,
         source: ArtistImageSource
     ) {
-        val name = artistName.trim()
-        if (name.isEmpty() || targetSongs.isEmpty()) return
+        if (targetSongs.isEmpty()) {
+            _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
+                message = resolvedMessage(R.string.empty_songs_title)
+            )
+            return
+        }
 
-        artistPosterJob?.cancel()
         _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
             isRunning = true,
             total = targetSongs.size
@@ -204,6 +236,8 @@ class ArtistDetailViewModel(
                         null -> skipped++
                         is SaveAudioTagsResult.PermissionRequired -> {
                             needsPermission = true
+                            // Keep the original image and track list across activity recreation.
+                            pendingPosterWrite = { embedArtistImageForAllSongs(name, targetSongs, source) }
                             _artistPosterEmbedState.update {
                                 it.copy(
                                     done = index,
@@ -269,11 +303,7 @@ class ArtistDetailViewModel(
     /**
      * 把 [source] 按艺术家名存进艺术家海报文件夹；没有可用文件夹时写入失败并提示。
      */
-    fun saveArtistImageToFolder(artistName: String, source: ArtistImageSource) {
-        val name = artistName.trim()
-        if (name.isEmpty()) return
-
-        artistPosterJob?.cancel()
+    private fun saveArtistImageToFolder(name: String, source: ArtistImageSource) {
         _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
             isRunning = true,
             total = 1,
@@ -355,14 +385,23 @@ class ArtistDetailViewModel(
         _artistPosterEmbedState.update { it.copy(permissionIntentSender = null) }
     }
 
-    /** 关掉进度面板：丢掉这一轮的结果，下次打开重新开始。 */
-    fun clearArtistPosterStatus() {
-        if (_artistPosterEmbedState.value.isRunning) return
-        _artistPosterEmbedState.value = ArtistPosterEmbedUiState()
+    internal fun retryArtistPosterWrite() {
+        val retry = pendingPosterWrite
+        pendingPosterWrite = null
+        if (retry != null) {
+            retry()
+        } else {
+            _artistPosterEmbedState.value = ArtistPosterEmbedUiState(
+                message = resolvedMessage(R.string.msg_artist_poster_embed_failed)
+            )
+        }
     }
 
-    fun clearArtistPosterMessage() {
-        _artistPosterEmbedState.update { it.copy(message = null) }
+    /** 关掉进度面板时消费本轮结果，重建后不再展示。 */
+    fun clearArtistPosterStatus() {
+        if (_artistPosterEmbedState.value.isRunning) return
+        pendingPosterWrite = null
+        _artistPosterEmbedState.value = ArtistPosterEmbedUiState()
     }
 
     /** 把文案在 ViewModel 里就取好，界面不必再持有 Context 或消息模型。 */

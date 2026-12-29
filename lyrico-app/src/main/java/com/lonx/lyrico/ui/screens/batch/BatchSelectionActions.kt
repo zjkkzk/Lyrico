@@ -18,6 +18,7 @@ import com.lonx.lyrico.R
 import com.lonx.lyrico.data.batch.BatchTaskType
 import com.lonx.lyrico.data.db.dao.SongListRow
 import com.lonx.lyrico.data.export.ExportDestination
+import com.lonx.lyrico.data.lyrics.LyricsOperation
 import com.lonx.lyrico.ui.components.dialog.YesNoDialog
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenu
 import com.lonx.lyrico.ui.components.fab.ExpandableFabMenuStyle
@@ -26,15 +27,16 @@ import com.lonx.lyrico.ui.components.fab.FabMenuItem
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.lyrics.LyricsOrganizationMenu
 import com.lonx.lyrico.ui.components.sheet.ExportDestinationBottomSheet
-import com.ramcosta.composedestinations.generated.destinations.BatchEditDestination
-import com.ramcosta.composedestinations.generated.destinations.BatchRenameDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
+import com.lonx.lyrico.ui.lyrics.rememberAnnotationDraft
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.BatchEditDestination
+import com.lonx.lyrico.ui.navigation.BatchRenameDestination
 import org.koin.androidx.compose.koinViewModel
 
 
 @Composable
-fun BoxScope.SongBatchSelectionActions(
-    navigator: DestinationsNavigator,
+internal fun BoxScope.SongBatchSelectionActions(
+    navigator: AppNavigator,
     songs: List<SongListRow>,
     show: Boolean,
     expanded: Boolean,
@@ -173,6 +175,10 @@ fun BoxScope.SongBatchSelectionActions(
 
     BatchLyricsFormatConfigBottomSheet(
         state = batchLyricsFormatUiState,
+        annotation = rememberAnnotationDraft(
+            active = batchLyricsFormatUiState.showConfigDialog &&
+                batchLyricsFormatUiState.operation == LyricsOperation.ANNOTATE,
+        ),
         onDismiss = batchLyricsFormatViewModel::closeConfig,
         onFormat = batchLyricsFormatViewModel::setTargetFormat,
         onConcurrency = batchLyricsFormatViewModel::setConcurrency,
@@ -298,7 +304,7 @@ ExpandableFabMenu(
         onClick = {
             onExpandedChange(false)
             if (onSetSelectionUris()) {
-                navigator.navigate(BatchEditDestination())
+                navigator.navigate(BatchEditDestination)
             }
         }
     )

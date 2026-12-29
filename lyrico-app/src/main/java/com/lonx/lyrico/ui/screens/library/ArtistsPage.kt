@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,18 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -37,6 +39,7 @@ import com.lonx.lyrico.data.song.library.SortOrder
 import com.lonx.lyrico.domain.poster.ResolvedArtistPoster
 import com.lonx.lyrico.ui.components.artist.ArtistListItemContent
 import com.lonx.lyrico.ui.components.bar.AlphabetSideBar
+import com.lonx.lyrico.ui.components.bar.PageScrollBar
 import com.lonx.lyrico.ui.components.bar.rememberAlphabetSideBarScrollController
 import com.lonx.lyrico.ui.components.crop.ImageCropperSheet
 import com.lonx.lyrico.ui.components.icons.LucideIcons
@@ -50,30 +53,30 @@ import com.lonx.lyrico.ui.components.library.illustration.ArtistPosterIllustrati
 import com.lonx.lyrico.ui.components.library.illustration.ArtistsIllustration
 import com.lonx.lyrico.ui.components.library.illustration.LoadErrorIllustration
 import com.lonx.lyrico.ui.components.library.libraryOverlayInsets
-import com.lonx.lyrico.ui.components.library.libraryScrollbarOverlay
+import com.lonx.lyrico.ui.components.message.LocalTopMessages
+import com.lonx.lyrico.ui.components.message.MessageKind
 import com.lonx.lyrico.ui.components.poster.viewerItem
 import com.lonx.lyrico.ui.components.scaffold.scaffoldContentPadding
 import com.lonx.lyrico.ui.components.scaffold.scaffoldTopHorizontalPadding
 import com.lonx.lyrico.ui.components.sheet.ItemMenuAction
 import com.lonx.lyrico.ui.components.sheet.ItemMenuBottomSheet
 import com.lonx.lyrico.ui.components.song.SongListItemActions
+import com.lonx.lyrico.ui.navigation.AppNavigator
+import com.lonx.lyrico.ui.navigation.ArtistDetailDestination
+import com.lonx.lyrico.ui.navigation.LocalSearchDestination
+import com.lonx.lyrico.ui.navigation.SettingsDestination
+import com.lonx.lyrico.ui.screens.artist.ArtistDetailViewModel
 import com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterAddHost
 import com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterRemovalHost
 import com.lonx.lyrico.ui.theme.LocalUiEngine
-import com.ramcosta.composedestinations.generated.destinations.ArtistDetailDestination
-import com.ramcosta.composedestinations.generated.destinations.LocalSearchDestination
-import com.ramcosta.composedestinations.generated.destinations.SettingsDestination
-import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import my.nanihadesuka.compose.InternalLazyVerticalGridScrollbar
-import my.nanihadesuka.compose.ScrollbarSelectionMode
-import my.nanihadesuka.compose.ScrollbarSettings
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Composable
-fun ArtistsPage(
-    navigator: DestinationsNavigator,
+internal fun ArtistsPage(
+    navigator: AppNavigator,
     modifier: Modifier = Modifier,
     selectionViewModel: com.lonx.lyrico.ui.screens.artist.ArtistSelectionViewModel = koinViewModel(),
     editor: com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterEditViewModel = koinViewModel()
@@ -83,14 +86,16 @@ fun ArtistsPage(
     val removalState by removalViewModel.state.collectAsStateWithLifecycle()
     var menuArtist by remember { mutableStateOf<ArtistEntity?>(null) }
     var showArtistMenu by remember { mutableStateOf(false) }
-    var addPosterArtist by remember { mutableStateOf<ArtistEntity?>(null) }
-    var showAddPoster by remember { mutableStateOf(false) }
+    // 选图、授权或写入期间页面可能重建，按 ID 重新挂载同一个海报任务。
+    var addPosterArtistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAddPoster by rememberSaveable { mutableStateOf(false) }
     val posterMenu by editor.menu.collectAsStateWithLifecycle()
     var previewPoster by remember { mutableStateOf<ResolvedArtistPoster?>(null) }
     var cropTarget by remember { mutableStateOf<ResolvedArtistPoster?>(null) }
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showCrop by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val messages = LocalTopMessages.current
     LaunchedEffect(cropTarget, showCrop) {
         val target = cropTarget
         if (showCrop && target != null) {
@@ -99,7 +104,7 @@ fun ArtistsPage(
             }
             if (cropBitmap == null) {
                 showCrop = false
-                android.widget.Toast.makeText(context, R.string.artist_poster_read_error, android.widget.Toast.LENGTH_LONG).show()
+                messages.show(context.getString(R.string.artist_poster_read_error), MessageKind.Error)
             }
         }
     }
@@ -111,9 +116,6 @@ fun ArtistsPage(
     val swipeSecondaryLabel = if (!selecting) stringResource(R.string.swipe_selection_range_start) else null
     var pendingRemoval by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val page by viewModel.page.collectAsStateWithLifecycle()
-    var artistGridColumns by remember {
-        mutableIntStateOf(1)
-    }
     val artists = page.items
     LaunchedEffect(artists) { selectionViewModel.retainVisible(artists) }
     val artistCoverCandidates by viewModel.artistCoverCandidates.collectAsStateWithLifecycle()
@@ -121,29 +123,19 @@ fun ArtistsPage(
         CoverCandidate(uri = it.uri.toUri(), lastUpdate = it.lastModified)
     }
     val sortInfo = page.sortInfo
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLibraryGridState(sortInfo, artists.size)
     val alphabetScrollController = rememberAlphabetSideBarScrollController(gridState)
 
     val sections = remember(sortInfo.order) {
         if (sortInfo.order == SortOrder.ASC) SECTIONS_ASC else SECTIONS_DESC
     }
-    val sectionIndexMap = remember(artists, sortInfo, artistGridColumns) {
-        val map = mutableMapOf<String, Int>()
-
-        if (sortInfo.sortBy.supportsIndex) {
-            artists.forEachIndexed { index, artist ->
-                if (!map.containsKey(artist.groupKey)) {
-                    val rowStartIndex = index - index % artistGridColumns
-                    map[artist.groupKey] = rowStartIndex
-                }
-            }
-        }
-
-        map
-    }
     val enableIndex = artists.isNotEmpty() && sortInfo.sortBy.supportsIndex
     val pageContent: @Composable (PaddingValues, LibraryPageContent) -> Unit = { paddingValues, appearance ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val direction = LocalLayoutDirection.current
+            val availableWidth = maxWidth - paddingValues.calculateStartPadding(direction) -
+                paddingValues.calculateEndPadding(direction)
+            val artistGridColumns = if (availableWidth >= 600.dp) 2 else 1
             if (artists.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -165,85 +157,79 @@ fun ArtistsPage(
                     }
                 }
             } else {
+                val contentPadding = scaffoldContentPadding(
+                    paddingValues = paddingValues,
+                    topExtra = 8.dp,
+                    bottomExtra = LocalLibraryBottomContentPadding.current + 8.dp,
+                )
                 appearance.Refresh(
                     isRefreshing = page.refreshing,
                     onRefresh = { viewModel.refreshSongs() },
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = paddingValues.calculateTopPadding()),
+                    contentPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
                 ) {
-                    BoxWithConstraints {
-                        val targetColumns = if (maxWidth >= 600.dp) 2 else 1
-
-                        LaunchedEffect(targetColumns) {
-                            artistGridColumns = targetColumns
-                        }
-
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(artistGridColumns),
-                            modifier = Modifier
-                                .then(appearance.scrollModifier())
-                                .fillMaxHeight(),
-                            state = gridState,
-                            overscrollEffect = appearance.overscrollEffect(),
-                            contentPadding = scaffoldContentPadding(
-                                paddingValues = paddingValues,
-                                bottomExtra = LocalLibraryBottomContentPadding.current,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp)
-                        ) {
-                            items(
-                                items = artists,
-                                key = { it.id }
-                            ) { artist ->
-                                SelectableLibraryItem(
-                                    itemKey = artist.id,
-                                    onClick = { navigator.navigate(ArtistDetailDestination(artistId = artist.id)) },
-                                    isSelectionMode = selecting,
-                                    isSelected = artist.id.toString() in selectedIds,
-                                    swipeSelectionLabel = swipeLabel,
-                                    swipeSelectionSecondaryLabel = swipeSecondaryLabel,
-                                    onToggleSelection = { selectionViewModel.toggle(artist.id) },
-                                    onSwipeSelection = { selectionViewModel.swipeSelect(artist, artists) }
-                                ) {
-                                    ArtistListItemContent(
-                                        artist = artist,
-                                        coverCandidates = coverCandidates(artist.id),
-                                        trailingContent = {
-                                            SongListItemActions(
-                                                isSelectionMode = selecting, isSelected = artist.id.toString() in selectedIds,
-                                                onToggleSelection = { selectionViewModel.toggle(artist.id) },
-                                                onShowMenu = {
-                                                    menuArtist = artist
-                                                    editor.loadPoster(artist.id, coverCandidates(artist.id))
-                                                    showArtistMenu = true
-                                                }
-                                            )
-                                        }
-                                    )
-                                }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(artistGridColumns),
+                        modifier = Modifier
+                            .then(appearance.scrollModifier())
+                            .fillMaxHeight(),
+                        state = gridState,
+                        overscrollEffect = appearance.overscrollEffect(),
+                        contentPadding = contentPadding,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(
+                            items = artists,
+                            key = { it.id }
+                        ) { artist ->
+                            val isSelected = artist.id.toString() in selectedIds
+                            val candidates = remember(artist.id, artistCoverCandidates[artist.id]) {
+                                coverCandidates(artist.id)
+                            }
+                            SelectableLibraryItem(
+                                itemKey = artist.id,
+                                onClick = { navigator.navigate(ArtistDetailDestination(artistId = artist.id)) },
+                                isSelectionMode = selecting,
+                                isSelected = isSelected,
+                                swipeSelectionLabel = swipeLabel,
+                                swipeSelectionSecondaryLabel = swipeSecondaryLabel,
+                                onToggleSelection = { selectionViewModel.toggle(artist.id) },
+                                onSwipeSelection = { selectionViewModel.swipeSelect(artist, artists) }
+                            ) {
+                                ArtistListItemContent(
+                                    artist = artist,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                    coverCandidates = candidates,
+                                    trailingContent = {
+                                        SongListItemActions(
+                                            isSelectionMode = selecting,
+                                            isSelected = isSelected,
+                                            onToggleSelection = { selectionViewModel.toggle(artist.id) },
+                                            onShowMenu = {
+                                                menuArtist = artist
+                                                editor.loadPoster(artist.id, candidates)
+                                                showArtistMenu = true
+                                            }
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
                 }
                 if (!enableIndex) {
-                    InternalLazyVerticalGridScrollbar(
+                    PageScrollBar(
                         state = gridState,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .libraryScrollbarOverlay(paddingValues = paddingValues),
-                        settings = ScrollbarSettings.Default.copy(
-                            alwaysShowScrollbar = true,
-                            selectionMode = ScrollbarSelectionMode.Full,
-                            thumbUnselectedColor = appearance.scrollbarColor(),
-                            thumbSelectedColor = appearance.scrollbarColor(),
-                        ),
+                        contentPadding = contentPadding,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
                 if (enableIndex) {
                     AlphabetSideBar(
                         sections = sections,
-                        sectionIndexMap = sectionIndexMap,
+                        sectionIndexMap = remember(artists, artistGridColumns) {
+                            gridSectionStarts(artists, artistGridColumns) { it.groupKey }
+                        },
                         order = sortInfo.order,
                         scrollController = alphabetScrollController,
                         modifier = Modifier
@@ -264,12 +250,11 @@ fun ArtistsPage(
         UiEngine.SALT -> ArtistsPageSalt(
             title = stringResource(R.string.artist_list_title),
             subtitle = stringResource(R.string.artist_count, artists.size),
-            artists = artists,
             sortInfo = sortInfo,
             isSelectionMode = selecting,
             selectedCount = selectedIds.size,
             allSelected = allSelected,
-            onSettings = { navigator.navigate(SettingsDestination()) },
+            onSettings = { navigator.navigate(SettingsDestination) },
             onSearch = { navigator.navigate(LocalSearchDestination) },
             onSortChange = viewModel::onSortChange,
             onToggleAll = { if (allSelected) selectionViewModel.deselectAll() else selectionViewModel.selectAll(artists) },
@@ -280,13 +265,12 @@ fun ArtistsPage(
         UiEngine.MIUIX -> ArtistsPageMiuix(
             title = stringResource(R.string.artist_list_title),
             subtitle = stringResource(R.string.artist_count, artists.size),
-            artists = artists,
             sortInfo = sortInfo,
             isSelectionMode = selecting,
             selectedCount = selectedIds.size,
             allSelected = allSelected,
             isContentScrolled = { gridState.canScrollBackward },
-            onSettings = { navigator.navigate(SettingsDestination()) },
+            onSettings = { navigator.navigate(SettingsDestination) },
             onSearch = { navigator.navigate(LocalSearchDestination) },
             onSortChange = viewModel::onSortChange,
             onToggleAll = { if (allSelected) selectionViewModel.deselectAll() else selectionViewModel.selectAll(artists) },
@@ -295,6 +279,15 @@ fun ArtistsPage(
         )
     }
 
+    val addViewModel = addPosterArtistId?.let { artistId ->
+        koinViewModel<ArtistDetailViewModel>(
+            key = "artist-poster-add-$artistId",
+            parameters = { parametersOf(artistId) },
+        )
+    }
+    // 同一列表只挂载一个写入面板。读图或等待授权时，不能用另一位艺术家替换它。
+    val addState = addViewModel?.artistPosterEmbedState?.collectAsStateWithLifecycle()?.value
+    val canAddPoster = !removalState.isRunning && addState?.hasContent != true
     ItemMenuBottomSheet(
         show = showArtistMenu, label = menuArtist?.name.orEmpty(), enableNestedScroll = false,
         onDismissRequest = { showArtistMenu = false },
@@ -322,10 +315,10 @@ fun ArtistsPage(
                 compact = true,
                 summary = stringResource(R.string.artist_poster_missing_summary),
                 icon = LucideIcons.Image,
-                actionText = stringResource(R.string.label_select_artist_image),
+                actionText = if (canAddPoster) stringResource(R.string.label_select_artist_image) else null,
                 onAction = {
-                    if (!removalState.isRunning) {
-                        addPosterArtist = menuArtist
+                    if (canAddPoster) {
+                        addPosterArtistId = menuArtist?.id
                         showAddPoster = true
                         showArtistMenu = false
                     }
@@ -352,14 +345,11 @@ fun ArtistsPage(
             }
         }
     }
-    addPosterArtist?.let { artist ->
-        key(artist.id) {
-            val addViewModel: com.lonx.lyrico.ui.screens.artist.ArtistDetailViewModel = koinViewModel(
-                key = "artist-poster-add-${artist.id}",
-                parameters = { org.koin.core.parameter.parametersOf(artist.id) }
-            )
+    if (addViewModel != null) {
+        key(addPosterArtistId) {
             ArtistPosterAddHost(
                 viewModel = addViewModel,
+                artist = remember(artists, addPosterArtistId) { artists.firstOrNull { it.id == addPosterArtistId } },
                 show = showAddPoster,
                 onDismissRequest = { showAddPoster = false },
                 enabled = !removalState.isRunning

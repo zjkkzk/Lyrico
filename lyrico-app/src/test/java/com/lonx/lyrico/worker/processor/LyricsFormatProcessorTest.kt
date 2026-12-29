@@ -7,10 +7,13 @@ import com.lonx.lyrico.data.db.entity.BatchTaskEntity
 import com.lonx.lyrico.data.db.entity.BatchTaskItemEntity
 import com.lonx.lyrico.data.db.entity.SongEntity
 import com.lonx.lyrico.data.log.AppLogRepository
-import com.lonx.lyrico.data.lyrics.LyricsFormat
-import com.lonx.lyrico.data.lyrics.LyricsFormatConfig
+import com.lonx.lyrico.data.lyrics.AnnotationOptions
 import com.lonx.lyrico.data.lyrics.LyricsColumnEdit
 import com.lonx.lyrico.data.lyrics.LyricsColumnMapping
+import com.lonx.lyrico.data.lyrics.LyricsFormat
+import com.lonx.lyrico.data.lyrics.LyricsFormatConfig
+import com.lonx.lyrico.data.lyrics.LyricsOperation
+import com.lonx.lyrico.data.lyrics.LyricsReadingProvider
 import com.lonx.lyrico.data.song.library.SongLibraryRepository
 import com.lonx.lyrico.data.song.tag.AudioTagMutation
 import com.lonx.lyrico.data.song.tag.AudioTagReadOptions
@@ -18,15 +21,40 @@ import com.lonx.lyrico.data.song.tag.AudioTagRepository
 import com.lonx.lyrico.data.song.tag.AudioTagWriteResult
 import com.lonx.lyrico.domain.lyrics.LyricsColumnSorter
 import com.lonx.lyrico.domain.song.usecase.SaveAudioTagsUseCase
-import java.lang.reflect.Proxy
-import kotlinx.coroutines.runBlocking
+import com.lonx.lyrico.phonetics.PhoneticLanguage
+import com.lonx.lyrico.phonetics.ReadingToken
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 class LyricsFormatProcessorTest {
+    private val song = SongEntity(folderId = 1, mediaId = 1, filePath = "song.flac", fileName = "song.flac", uri = URI)
+    private val noReadings = LyricsReadingProvider { _, _, _ -> error("Unexpected dictionary access") }
+
+    @Test
+    fun annotationTaskUsesLanguageTagAndSerializedOptionsBeforePatching() = runBlocking {
+        val options = AnnotationOptions(enabled = true, tones = false)
+        val config = config().copy(targetFormat = null, operation = LyricsOperation.ANNOTATE, annotation = options)
+        val readings = LyricsReadingProvider { language, text, _ ->
+            assertEquals(PhoneticLanguage.CANTONESE, language)
+            assertEquals("我", text)
+            listOf(ReadingToken(0, 1, text, "ngo5"))
+        }
+        val raw = "[ar:Artist]\n[offset:100]\n[00:01.00]我"
+        assertSaved(raw, config, "$raw\n[00:01.000]ngo", readings, language = "yue")
+    }
+
+    @Test
+    fun ambiguousChineseWithoutLanguageIsSkippedWithoutOpeningADictionary() = runBlocking {
+        val config = config().copy(targetFormat = null, operation = LyricsOperation.ANNOTATE,
+            annotation = AnnotationOptions(enabled = true))
+        assertSkippedWithoutWrite("[00:01.00]我在等你回來", config, "unchanged")
+    }
+
     @Test
     fun `batch conversion writes word timing on all three tracks without adding metadata tags`() = runBlocking {
         val raw = "[ti:缘分一道桥]\n[hash:opaque]\n[key:opaque]\n" +
@@ -40,29 +68,21 @@ class LyricsFormatProcessorTest {
     }
 
     @Test
-    fun `Empty conversion skips the actual processor before any tag write`() = runBlocking {
-        assertSkippedWithoutWrite("[00:01.00]作词：某人", config().copy(
-            removeTagLines = true, tagLineKeywords = listOf("作词：")
-        ), "Converted lyrics are empty")
+    fun `empty LRC plain text and metadata only TTML never clear existing lyrics`() = runBlocking {
+        val cleanup = config().copy(removeTagLines = true, tagLineKeywords = listOf("作词："))
+        val reason = "Converted lyrics are empty"
+        assertSkippedWithoutWrite("[00:01.00]作词：某人", cleanup, reason)
+        assertSkippedWithoutWrite("作词：某人\n", cleanup.copy(targetFormat = null), reason)
+        val metadata = """<tt xmlns="http://www.w3.org/ns/ttml"><head><metadata><note>metadata only</note></metadata></head><body/></tt>"""
+        assertSkippedWithoutWrite(metadata, config().copy(targetFormat = LyricsFormat.TTML, removeEmptyLines = true), reason)
     }
 
     @Test
-    fun `Unchanged conversion skips the actual processor before any tag write`() = runBlocking {
+    fun `unchanged results and missing word timing skip writes with distinct reasons`() = runBlocking {
         assertSkippedWithoutWrite("[00:01.000]歌词", config().copy(removeEmptyLines = true),
             "Converted lyrics are unchanged")
-    }
-
-    @Test
-    fun `missing word timing skips the actual processor before any tag write`() = runBlocking {
         assertSkippedWithoutWrite("[00:01.00]只有整行时间", config().copy(targetFormat = LyricsFormat.ENHANCED_LRC),
             "WORD_TIMING_REQUIRED")
-    }
-
-    @Test
-    fun `metadata only TTML skips the actual processor without writing an XML skeleton`() = runBlocking {
-        val raw = """<tt xmlns="http://www.w3.org/ns/ttml"><head><metadata><note>metadata only</note></metadata></head><body/></tt>"""
-        assertSkippedWithoutWrite(raw, config().copy(targetFormat = LyricsFormat.TTML, removeEmptyLines = true),
-            "Converted lyrics are empty")
     }
 
     @Test
@@ -76,12 +96,6 @@ class LyricsFormatProcessorTest {
         assertSaved("[00:01.00]作词：某人\n[00:02.00]歌词\n", config().copy(
             removeTagLines = true, tagLineKeywords = listOf(" 作词： ", " ")),
             "[00:02.000]歌词")
-    }
-
-    @Test
-    fun `plain text cleanup that removes everything skips without clearing an audio tag`() = runBlocking {
-        assertSkippedWithoutWrite("作词：某人\n", config().copy(targetFormat = null,
-            removeTagLines = true, tagLineKeywords = listOf("作词：")), "Converted lyrics are empty")
     }
 
     @Test
@@ -106,30 +120,26 @@ class LyricsFormatProcessorTest {
     @Test
     fun `read cancellation and recognized parse errors propagate before writing`() = runBlocking {
         for (readFailure in listOf(CancellationException("cancelled"), null)) {
-            val tags = ReadOnlyTags("""<tt xmlns="http://www.w3.org/ns/ttml"><body>unclosed""", readFailure)
-            val song = SongEntity(folderId = 1, mediaId = 1, filePath = "song.flac", fileName = "song.flac", uri = URI)
-            val library = strictProxy<SongLibraryRepository> { method, _ ->
-                check(method == "getSongByUri")
-                song
-            }
-            val log = strictProxy<AppLogRepository> { method, _ -> error("Unexpected log: $method") }
-            val processor = LyricsFormatProcessor(library, SaveAudioTagsUseCase(library, tags, log), tags)
-            val failure = runCatching { processor.process(task(config()), item()) }.exceptionOrNull()
-
+            val raw = """<tt xmlns="http://www.w3.org/ns/ttml"><body>unclosed"""
+            val failure = processWithoutWrite(raw, config(), readFailure)
             assertTrue(failure != null && failure !is BatchTaskSkippedException)
             if (readFailure != null) assertTrue(failure is CancellationException)
-            assertEquals(0, tags.writes)
         }
     }
 
-    private suspend fun assertSaved(raw: String, config: LyricsFormatConfig, expected: String) {
-        val song = SongEntity(folderId = 1, mediaId = 1, filePath = "song.flac", fileName = "song.flac", uri = URI)
+    private suspend fun assertSaved(
+        raw: String,
+        config: LyricsFormatConfig,
+        expected: String,
+        readings: LyricsReadingProvider = noReadings,
+        language: String? = null
+    ) {
         val writes = mutableListOf<AudioTagMutation>()
         val synchronized = mutableListOf<AudioTagData>()
         val tags = object : AudioTagRepository {
             override suspend fun read(uri: String, options: AudioTagReadOptions): AudioTagData {
                 assertTrue(options.strict && !options.readPictures)
-                return AudioTagData(lyrics = raw)
+                return AudioTagData(lyrics = raw, language = language)
             }
 
             override suspend fun write(
@@ -157,7 +167,7 @@ class LyricsFormatProcessorTest {
             check(method == "log") { "Unexpected log operation: $method" }
             Unit
         }
-        val processor = LyricsFormatProcessor(library, SaveAudioTagsUseCase(library, tags, log), tags)
+        val processor = LyricsFormatProcessor(library, SaveAudioTagsUseCase(library, tags, log), tags, readings)
         processor.process(task(config), item())
 
         assertEquals(1, writes.size)
@@ -166,22 +176,30 @@ class LyricsFormatProcessorTest {
     }
 
     private suspend fun assertSkippedWithoutWrite(raw: String, config: LyricsFormatConfig, reason: String) {
-        val song = SongEntity(folderId = 1, mediaId = 1, filePath = "song.flac", fileName = "song.flac", uri = URI)
+        val failure = processWithoutWrite(raw, config)
+        assertTrue("$raw expected skip, got $failure", failure is BatchTaskSkippedException)
+        assertTrue("$raw expected '$reason', got $failure", failure?.message.orEmpty().contains(reason))
+    }
+
+    private suspend fun processWithoutWrite(
+        raw: String,
+        config: LyricsFormatConfig,
+        readFailure: Throwable? = null,
+    ): Throwable? {
         val library = strictProxy<SongLibraryRepository> { method, args ->
             check(method == "getSongByUri") { "Unexpected library operation: $method" }
             check(args!![0] == URI)
             song
         }
         val log = strictProxy<AppLogRepository> { method, _ -> error("Unexpected save log: $method") }
-        val tags = ReadOnlyTags(raw)
+        val tags = ReadOnlyTags(raw, readFailure)
         val save = SaveAudioTagsUseCase(library, tags, log)
-        val processor = LyricsFormatProcessor(library, save, tags)
+        val processor = LyricsFormatProcessor(library, save, tags, noReadings)
         val failure = runCatching { processor.process(task(config), item()) }.exceptionOrNull()
 
-        assertTrue("Expected skip, got $failure", failure is BatchTaskSkippedException)
-        assertTrue("Expected '$reason', got $failure", failure?.message.orEmpty().contains(reason))
-        assertEquals(1, tags.reads)
-        assertEquals(0, tags.writes)
+        assertEquals(raw, 1, tags.reads)
+        assertEquals(raw, 0, tags.writes)
+        return failure
     }
 
     private fun config() = LyricsFormatConfig(targetFormat = LyricsFormat.PLAIN_LRC,
@@ -200,7 +218,7 @@ class LyricsFormatProcessorTest {
         resultJson = null, errorMessage = null, createdAt = 0, updatedAt = 0
     )
 
-    private class ReadOnlyTags(private val lyrics: String, private val readFailure: Throwable? = null) : AudioTagRepository {
+    private class ReadOnlyTags(private val lyrics: String, private val readFailure: Throwable?) : AudioTagRepository {
         var reads = 0
         var writes = 0
 

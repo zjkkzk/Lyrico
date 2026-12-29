@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lonx.lyrico.R
@@ -26,6 +25,8 @@ import com.lonx.lyrico.ui.components.bar.BindMiuixTopBarScrollState
 import com.lonx.lyrico.ui.components.bar.MiuixTopAppBar
 import com.lonx.lyrico.ui.components.bar.MiuixTopBarIconButton
 import com.lonx.lyrico.ui.components.bar.PageScrollBehavior
+import com.lonx.lyrico.ui.components.card.MiuixListCard
+import com.lonx.lyrico.ui.components.card.MiuixPageCard
 import com.lonx.lyrico.ui.components.icons.LucideIcons
 import com.lonx.lyrico.ui.components.icons.PreferenceIcon
 import com.lonx.lyrico.ui.components.icons.PreferenceIconTone
@@ -34,8 +35,8 @@ import com.lonx.lyrico.ui.components.library.illustration.TasksIllustration
 import com.lonx.lyrico.ui.components.library.IllustratedEmptyState
 import com.lonx.lyrico.ui.components.scaffold.pageOverscrollMiuix
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -108,7 +109,7 @@ internal fun BatchTaskListContentMiuix(
                 typeItems.map { stringResource(it) }
             val statusLabels = listOf(stringResource(R.string.batch_task_filter_all)) +
                 statusItems.map { stringResource(it) }
-            Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+            MiuixPageCard(modifier = Modifier.padding(horizontal = 12.dp)) {
                 MiuixDropdownPreference(
                     startAction = { PreferenceIcon(LucideIcons.ListFilter, PreferenceIconTone.Appearance) },
                     title = stringResource(R.string.batch_task_filter_type),
@@ -158,25 +159,17 @@ private fun BatchTaskMiuixCard(
     onCancelClick: () -> Unit
 ) {
     val isRunning = task.status == BatchTaskStatus.RUNNING || task.status == BatchTaskStatus.QUEUED
-    Card(modifier = modifier.padding(horizontal = 12.dp)) {
+    MiuixListCard(modifier = modifier.padding(horizontal = 12.dp)) {
         BasicComponent(
             onClick = onClick,
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             endActions = {
-                MiuixTopBarIconButton(onClick = if (isRunning) onCancelClick else onDeleteClick) {
-                    if (isRunning) {
-                        Icon(
-                            painter = painterResource(android.R.drawable.ic_menu_close_clear_cancel),
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = MiuixTheme.colorScheme.error
-                        )
-                    } else {
-                        Icon(
-                            LucideIcons.Trash,
-                            contentDescription = stringResource(R.string.common_delete),
-                            tint = MiuixTheme.colorScheme.error
-                        )
-                    }
+                IconButton(onClick = if (isRunning) onCancelClick else onDeleteClick) {
+                    Icon(
+                        if (isRunning) LucideIcons.Close else LucideIcons.Trash,
+                        contentDescription = stringResource(if (isRunning) R.string.cancel else R.string.common_delete),
+                        tint = MiuixTheme.colorScheme.error
+                    )
                 }
             }
         ) {
