@@ -767,6 +767,7 @@
     <string name="search_section_songs">Songs</string>
     <string name="search_section_albums">Albums</string>
     <string name="search_section_artists">Artists</string>
+    <string name="search_section_with_count">%1$s (%2$d)</string>
     <string name="search_empty">No search results</string>
     <string name="album_detail_title">Album</string>
     <string name="artist_detail_title">Artist</string>
@@ -790,6 +791,7 @@
     <string name="artist_tab_albums">Albums</string>
     <string name="song_count">%1$d songs</string>
     <string name="album_count">%1$d albums</string>
+    <string name="album_count_short">@string/album_count</string>
     <string name="album_song_count">%1$d albums, %2$d songs</string>
     <string name="sort_ascending">Ascending</string>
     <string name="sort_descending">Descending</string>
