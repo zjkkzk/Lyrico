@@ -40,6 +40,7 @@ import com.lonx.lyrico.data.metadata.MetadataWriteMode
 import com.lonx.lyrico.data.metadata.StandardPluginField
 import com.lonx.lyrico.data.settings.ArtistSplitConfig
 import com.lonx.lyrico.data.settings.SettingsRepository
+import com.lonx.lyrico.data.song.file.AudioFileInfo
 import com.lonx.lyrico.data.song.library.SongLibraryRepository
 import com.lonx.lyrico.data.song.search.LyricsSearchResult
 import com.lonx.lyrico.data.text.ConversionMode
@@ -251,10 +252,7 @@ class EditMetadataViewModel(
                             tagData = audioTagData
                         ),
                         originalTagData = if (keepDraft) state.originalTagData else audioTagData,
-                        fileName = displayFileName.substringBeforeLast(
-                            ".",
-                            missingDelimiterValue = displayFileName
-                        ),
+                        fileName = LyricsFileNames.audioBaseName(displayFileName).takeIf { it.isNotBlank() },
                         editingTagData = if (keepDraft) state.editingTagData else draft ?: audioTagData,
                         picture = if (keepDraft) state.picture else displayPicture,
                         originalCover = if (keepDraft) state.originalCover else displayCover,
@@ -273,6 +271,21 @@ class EditMetadataViewModel(
                 )
             }
         }
+    }
+
+    internal fun fileInfo(): AudioFileInfo? {
+        val audio = uiState.value.songInfo?.tagData ?: return null
+        val song = currentSong
+        return AudioFileInfo(
+            fileName = audio.fileName,
+            filePath = song?.filePath?.takeIf { it.isNotBlank() && !it.startsWith("content://") },
+            fileSize = song?.fileSize ?: 0,
+            fileLastModified = song?.fileLastModified ?: 0,
+            durationMilliseconds = audio.durationMilliseconds.takeIf { it > 0 } ?: song?.durationMilliseconds ?: 0,
+            bitrate = audio.bitrate.takeIf { it > 0 } ?: song?.bitrate ?: 0,
+            sampleRate = audio.sampleRate.takeIf { it > 0 } ?: song?.sampleRate ?: 0,
+            channels = audio.channels.takeIf { it > 0 } ?: song?.channels ?: 0,
+        )
     }
 
     fun updateTag(block: AudioTagData.() -> AudioTagData) {
@@ -766,7 +779,7 @@ class EditMetadataViewModel(
      * 获取导出歌词的默认文件名；没有歌词时返回 null。
      */
     fun getLyricsFileName(): String? =
-        LyricsFileNames.defaultName(_uiState.value.fileName, _uiState.value.editingTagData?.lyrics)
+        LyricsFileNames.defaultName(_uiState.value.fileName ?: "Lyrics", _uiState.value.editingTagData?.lyrics)
 
     /**
      * 导出歌词

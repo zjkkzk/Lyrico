@@ -115,8 +115,9 @@
     <string name="folder_ignored">, %1$d ignored</string>
     <string name="ignore_short_audio">Ignore audio shorter than 60 seconds</string>
 
-    <string name="batch_match_overwrite_mode">Overwrite mode</string>
-    <string name="batch_match_overwrite_mode_summary">Overwrite existing content when enabled; only fill in missing content when disabled</string>
+    <string name="batch_overwrite_mode">Overwrite mode</string>
+    <string name="batch_lyrics_overwrite_summary">When off, skip tracks that already have lyrics.</string>
+    <string name="batch_cover_overwrite_summary">When off, skip tracks that already have cover art.</string>
     <string name="batch_match_prefer_filename">Match by file name</string>
     <string name="batch_match_prefer_filename_summary">Ignore embedded tags and always match by file name</string>
     <!-- Lyrics -->
@@ -310,6 +311,10 @@
     <string name="label_date_added">Date Added</string>
     <string name="label_date_modified">Date Modified</string>
     <string name="label_file_path">File Path</string>
+    <string name="file_info">File info</string>
+    <string name="label_audio_format">Audio format</string>
+    <string name="channel_mono">Mono</string>
+    <string name="channel_stereo">Stereo</string>
     <string name="label_cover">Cover</string>
     <string name="label_artist">Artist</string>
     <string name="label_custom">Custom</string>
@@ -355,6 +360,9 @@
 
     <!-- Metadata Labels -->
     <string name="edit_metadata_default_title">Edit Metadata</string>
+    <string name="edit_unsaved_changes_title">Unsaved changes</string>
+    <string name="edit_keep_editing">Keep editing</string>
+    <string name="edit_discard_changes">Discard changes</string>
     <string name="label_album_artist">Album Artist</string>
     <string name="label_disc_number">Disc Number</string>
     <string name="label_composer">Composer</string>
@@ -429,7 +437,7 @@
 
     <string name="permission_denied_cannot_save">Permission denied, changes not saved</string>
     <string name="import_config">Import Settings</string>
-    <string name="section_backup">Settings backup</string>
+    <string name="section_backup">Local backup</string>
     <string name="export_config">Export Settings</string>
     <string name="export_success">Configuration exported</string>
     <string name="export_failed">Export failed: %1$s</string>
@@ -605,6 +613,18 @@
     <string name="action_format_lyrics">Format lyrics</string>
     <string name="action_format_lyrics_title">Format Lyrics</string>
     <string name="action_batch_convert_lyrics_format">Format Lyrics</string>
+    <string name="batch_task_import_lyrics">Import Lyrics</string>
+    <string name="batch_import_folder">Lyrics folder</string>
+    <string name="batch_import_folder_summary">Embed the matching .lrc or .ttml file in each track</string>
+    <string name="batch_import_choose_folder">Choose folder</string>
+    <string name="batch_import_running">Importing</string>
+    <string name="batch_folder_permission_failed">Cannot keep access to this folder. Choose another folder.</string>
+    <string name="batch_selection_expired">Selection expired. Select the tracks again.</string>
+    <string name="audio_name_unavailable">Cannot read the audio file name</string>
+    <string name="batch_skip_audio_name_changed">Audio file name changed during import</string>
+    <string name="batch_lyrics_folder_unavailable">Cannot access the lyrics folder</string>
+    <string name="batch_lyrics_file_too_large">Lyrics file exceeds 2 MiB</string>
+    <string name="batch_lyrics_file_invalid">Lyrics file must contain UTF-8 text</string>
     <string name="action_batch_export_lyrics">Export Lyrics</string>
     <string name="action_batch_export_cover">Export Covers</string>
     <string name="batch_export_running">Exporting</string>
@@ -625,12 +645,17 @@
     <string name="non_lyrics_cleanup_rules_title">Non-Lyric Content Rules</string>
     <string name="non_lyrics_cleanup_rules_summary">Single-song and batch lyric cleanup</string>
     <string name="non_lyrics_cleanup_rules_section">Filter Rules</string>
-    <string name="non_lyrics_cleanup_rules_hint">These rules are used by single-song or batch Remove non-lyric content. Rules match complete text in the raw lyric line. Word-by-word lyrics are joined into full lines before matching</string>
+    <string name="non_lyrics_cleanup_rules_hint">Lines containing a checked keyword are removed. Timed words are joined into lines before matching.</string>
+    <string name="rule_group_empty">No entries yet. Tap + to add one.</string>
+    <string name="rule_delete_hint">Select entries to delete</string>
+    <string name="rule_delete_selected">%1$d selected for deletion</string>
+    <string name="rule_group_reset_message">Reset “%1$s” to the default entries and selections? This removes all custom entries in this group.</string>
     <string name="add_non_lyrics_cleanup_rule">Add rule</string>
     <string name="edit_non_lyrics_cleanup_rule">Edit rule</string>
     <string name="non_lyrics_cleanup_rule_input_hint">Enter a tag or phrase to remove, such as [by: or Lyricist:</string>
     <string name="invalid_or_duplicate_rule">Rule is empty or already exists</string>
-    <string name="non_lyrics_cleanup_delete_rule_title">Delete rule?</string>
+    <string name="delete_cleanup_rules">Delete rules</string>
+    <string name="delete_cleanup_rules_message">Delete the %1$d selected entries?</string>
     <string name="non_lyrics_cleanup_delete_rule_message">Delete \"%1$s\"?</string>
     <string name="label_plain_lyrics">Plain lyrics</string>
     <string name="action_view_plain_lyrics">View plain lyrics</string>
@@ -687,6 +712,9 @@
     <string name="batch_skip_no_lyrics">No embedded lyrics</string>
     <string name="batch_skip_no_cover">No embedded cover</string>
     <string name="batch_skip_lyrics_exist">Lyrics already exist</string>
+    <string name="batch_skip_lyrics_file_missing">No matching lyrics file</string>
+    <string name="batch_skip_lyrics_file_ambiguous">Multiple lyrics files match this track</string>
+    <string name="batch_skip_lyrics_file_empty">Lyrics file is empty</string>
     <string name="batch_skip_cover_exists">Cover already exists</string>
     <string name="batch_skip_lyrics_disabled">Lyrics matching is off</string>
     <string name="batch_skip_cover_disabled">Cover matching is off</string>
@@ -808,7 +836,7 @@
     <string name="edit_no_split_artist">Edit no-split artist</string>
     <string name="rebuild_artist_index">Rebuild artist index</string>
     <string name="rebuild_artist_index_now">Rebuild artist index now</string>
-    <string name="artist_index_current">The current artist index is up to date</string>
+    <string name="artist_index_current">Up to date</string>
     <string name="artist_index_rebuild_pending">Split rules changed, rebuild the artist index to apply them</string>
     <string name="artist_index_rebuilding">Rebuilding artist index…</string>
     <string name="artist_index_rebuild_complete">Artist index rebuilt</string>
@@ -817,8 +845,9 @@
     <string name="artist_name_input_hint">Enter artist name</string>
     <string name="invalid_empty_input">Content cannot be empty</string>
     <string name="duplicate_item">This item already exists</string>
-    <string name="duplicate_builtin_item">This item already exists in the built-in list</string>
-    <string name="artist_split_delete_rule_title">Delete rule?</string>
+    <string name="delete_separators">Delete separators</string>
+    <string name="delete_no_split_artists">Delete no-split artists</string>
+    <string name="delete_artist_rules_message">Delete the %1$d selected entries? Rebuild the artist index to apply the change.</string>
     <string name="artist_split_delete_rule_message">Delete "%1$s"? Rebuild the artist index to apply the change</string>
     <string name="album_grid_columns_format">%1$d columns</string>
 

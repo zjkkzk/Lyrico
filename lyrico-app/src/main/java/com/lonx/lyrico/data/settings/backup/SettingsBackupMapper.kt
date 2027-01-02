@@ -8,6 +8,7 @@ import com.lonx.lyrico.data.editfield.EditFieldConfigRepository
 import com.lonx.lyrico.data.log.LogRetentionOption
 import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.rename.CharacterMappingConfig
+import com.lonx.lyrico.data.settings.ALBUM_GRID_COLUMN_RANGE
 import com.lonx.lyrico.data.settings.ArtistSplitConfig
 import com.lonx.lyrico.data.settings.ReplayGainPeakMode
 import com.lonx.lyrico.data.settings.SettingsDefaults
@@ -16,16 +17,22 @@ import com.lonx.lyrico.data.settings.UiEngine
 import com.lonx.lyrico.data.settings.csvToIds
 import com.lonx.lyrico.data.settings.decodeAnnotationOptions
 import com.lonx.lyrico.data.settings.decodeLyricLineOrder
-import com.lonx.lyrico.data.settings.decodeLyricsTagLineKeywords
 import com.lonx.lyrico.data.settings.decodeSourceSettingsStore
 import com.lonx.lyrico.data.settings.decodeUiAppearance
 import com.lonx.lyrico.data.settings.encodeAnnotationOptions
 import com.lonx.lyrico.data.settings.idsToCsv
-import com.lonx.lyrico.data.settings.normalizeLyricsTagLineKeywords
+import com.lonx.lyrico.data.settings.readAlbumGridColumns
+import com.lonx.lyrico.data.settings.readEnum
+import com.lonx.lyrico.data.settings.readLyricsCleanupRules
 import com.lonx.lyrico.data.settings.readNetworkSettings
+import com.lonx.lyrico.data.settings.readSearchPageSize
+import com.lonx.lyrico.data.settings.writeLyricsCleanupRules
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import kotlinx.serialization.json.Json
 
+
+// 文件用 0 表示跟随系统，缺少该字段时保留当前设置。
+private const val SYSTEM_COLOR = 0
 
 internal class SettingsBackupMapper(private val json: Json) {
     fun fromPreferences(
@@ -35,37 +42,24 @@ internal class SettingsBackupMapper(private val json: Json) {
         artistSplitConfig: ArtistSplitConfig,
         metadataFieldWriteRules: List<PluginMetadataFieldWriteRule>,
     ): SettingsBackup {
+        val rules = json.readLyricsCleanupRules(prefs)
         return SettingsBackup(
             removeEmptyLines = prefs[SettingsPreferenceKeys.REMOVE_EMPTY_LINES]
                 ?: SettingsDefaults.REMOVE_EMPTY_LINES,
-            lyricsTagLineKeywords = json.decodeLyricsTagLineKeywords(
-                prefs[SettingsPreferenceKeys.LYRICS_TAG_LINE_KEYWORDS]
-            ),
+            lyricsRules = rules,
 
             annotationOptions = json.decodeAnnotationOptions(prefs[SettingsPreferenceKeys.ANNOTATION_OPTIONS]),
-            lyricFormat = prefs[SettingsPreferenceKeys.LYRIC_FORMAT]
-                ?: SettingsDefaults.LYRIC_FORMAT.name,
-
-            sortBy = prefs[SettingsPreferenceKeys.SORT_BY]
-                ?: SettingsDefaults.SORT_BY.name,
-
-            sortOrder = prefs[SettingsPreferenceKeys.SORT_ORDER]
-                ?: SettingsDefaults.SORT_ORDER.name,
-
-            albumSortBy = prefs[SettingsPreferenceKeys.ALBUM_SORT_BY]
-                ?: SettingsDefaults.ALBUM_SORT_BY.name,
-
-            albumSortOrder = prefs[SettingsPreferenceKeys.ALBUM_SORT_ORDER]
-                ?: SettingsDefaults.ALBUM_SORT_ORDER.name,
-
-            artistSortBy = prefs[SettingsPreferenceKeys.ARTIST_SORT_BY]
-                ?: SettingsDefaults.ARTIST_SORT_BY.name,
-
-            artistSortOrder = prefs[SettingsPreferenceKeys.ARTIST_SORT_ORDER]
-                ?: SettingsDefaults.ARTIST_SORT_ORDER.name,
-
-            albumGridColumns = prefs[SettingsPreferenceKeys.ALBUM_GRID_COLUMNS]
-                ?: SettingsDefaults.ALBUM_GRID_COLUMNS,
+            lyricFormat = prefs.readEnum(SettingsPreferenceKeys.LYRIC_FORMAT, SettingsDefaults.LYRIC_FORMAT).name,
+            sortBy = prefs.readEnum(SettingsPreferenceKeys.SORT_BY, SettingsDefaults.SORT_BY).name,
+            sortOrder = prefs.readEnum(SettingsPreferenceKeys.SORT_ORDER, SettingsDefaults.SORT_ORDER).name,
+            albumSortBy = prefs.readEnum(SettingsPreferenceKeys.ALBUM_SORT_BY, SettingsDefaults.ALBUM_SORT_BY).name,
+            albumSortOrder = prefs.readEnum(SettingsPreferenceKeys.ALBUM_SORT_ORDER, SettingsDefaults.ALBUM_SORT_ORDER).name,
+            artistSortBy = prefs.readEnum(SettingsPreferenceKeys.ARTIST_SORT_BY, SettingsDefaults.ARTIST_SORT_BY).name,
+            artistSortOrder = prefs.readEnum(
+                SettingsPreferenceKeys.ARTIST_SORT_ORDER,
+                SettingsDefaults.ARTIST_SORT_ORDER,
+            ).name,
+            albumGridColumns = prefs.readAlbumGridColumns(),
 
             separator = prefs[SettingsPreferenceKeys.SEPARATOR]
                 ?: SettingsDefaults.SEPARATOR,
@@ -88,29 +82,30 @@ internal class SettingsBackupMapper(private val json: Json) {
 
             replayGainTargetLoudness = prefs[SettingsPreferenceKeys.REPLAY_GAIN_TARGET_LOUDNESS]
                 ?: SettingsDefaults.REPLAY_GAIN_TARGET_LOUDNESS,
-            replayGainPeakMode = prefs[SettingsPreferenceKeys.REPLAY_GAIN_PEAK_MODE]
-                ?: SettingsDefaults.REPLAY_GAIN_PEAK_MODE.name,
+            replayGainPeakMode = prefs.readEnum(
+                SettingsPreferenceKeys.REPLAY_GAIN_PEAK_MODE,
+                SettingsDefaults.REPLAY_GAIN_PEAK_MODE,
+            ).name,
 
-            searchSourceOrder = (prefs[SettingsPreferenceKeys.SEARCH_SOURCE_ORDER] ?: SettingsDefaults.SEARCH_SOURCE_ORDER.idsToCsv()).csvToIds(),
+            searchSourceOrder = prefs[SettingsPreferenceKeys.SEARCH_SOURCE_ORDER].csvToIds(),
+            enabledSearchSources = prefs[SettingsPreferenceKeys.ENABLED_SEARCH_SOURCES].csvToIds(),
 
-            enabledSearchSources = (prefs[SettingsPreferenceKeys.ENABLED_SEARCH_SOURCES] ?: SettingsDefaults.SEARCH_SOURCE_ORDER.idsToCsv()).csvToIds(),
-
-            searchPageSize = prefs[SettingsPreferenceKeys.SEARCH_PAGE_SIZE]
-                ?: SettingsDefaults.SEARCH_PAGE_SIZE,
-            searchSourceTabStyle = prefs[SettingsPreferenceKeys.SEARCH_SOURCE_TAB_STYLE]
-                ?: SettingsDefaults.SEARCH_SOURCE_TAB_STYLE.name,
+            searchPageSize = prefs.readSearchPageSize(),
+            searchSourceTabStyle = prefs.readEnum(
+                SettingsPreferenceKeys.SEARCH_SOURCE_TAB_STYLE,
+                SettingsDefaults.SEARCH_SOURCE_TAB_STYLE,
+            ).name,
             uncheckedSearchResultFields = prefs[SettingsPreferenceKeys.UNCHECKED_SEARCH_RESULT_FIELDS].orEmpty(),
             showAllSearchResultFields = prefs[SettingsPreferenceKeys.SHOW_ALL_SEARCH_RESULT_FIELDS]
                 ?: SettingsDefaults.SHOW_ALL_SEARCH_RESULT_FIELDS,
             networkSettings = json.readNetworkSettings(prefs),
 
             uiEngine = UiEngine.fromValue(prefs[SettingsPreferenceKeys.UI_ENGINE]).value,
-            themeMode = prefs[SettingsPreferenceKeys.THEME_MODE]
-                ?: SettingsDefaults.THEME_MODE.name,
+            themeMode = prefs.readEnum(SettingsPreferenceKeys.THEME_MODE, SettingsDefaults.THEME_MODE).name,
             monetEnable = prefs[SettingsPreferenceKeys.MONET_ENABLE]
                 ?: SettingsDefaults.MONET_ENABLE,
             uiAppearance = json.decodeUiAppearance(prefs[SettingsPreferenceKeys.UI_APPEARANCE]),
-            keyThemeColor = prefs[SettingsPreferenceKeys.KEY_THEME_COLOR] ?: SettingsDefaults.KEY_THEME_COLOR,
+            keyThemeColor = prefs[SettingsPreferenceKeys.KEY_THEME_COLOR] ?: SYSTEM_COLOR,
 
             onlyTranslationIfAvailable = prefs[SettingsPreferenceKeys.ONLY_TRANSLATION_IF_AVAILABLE]
                 ?: SettingsDefaults.ONLY_TRANSLATION_IF_AVAILABLE,
@@ -118,13 +113,15 @@ internal class SettingsBackupMapper(private val json: Json) {
             characterMappingConfig = characterMapping,
             metadataFieldWriteRules = metadataFieldWriteRules,
             sourceSettings = json.decodeSourceSettingsStore(prefs[SettingsPreferenceKeys.SOURCE_SETTINGS]),
+            pluginCompactMode = prefs[SettingsPreferenceKeys.PLUGIN_COMPACT_MODE] ?: false,
             renameFormat = prefs[SettingsPreferenceKeys.RENAME_FORMAT]
                 ?: SettingsDefaults.RENAME_FORMAT,
             batchMatchConfig = batchMatchConfig,
-            conversionMode = prefs[SettingsPreferenceKeys.CONVERSION_MODE]
-                ?: SettingsDefaults.CONVERSION_MODE.name,
-            logRetentionOption = prefs[SettingsPreferenceKeys.LOG_RETENTION_OPTION]
-                ?: SettingsDefaults.LOG_RETENTION_OPTION.name,
+            conversionMode = prefs.readEnum(SettingsPreferenceKeys.CONVERSION_MODE, SettingsDefaults.CONVERSION_MODE).name,
+            logRetentionOption = prefs.readEnum(
+                SettingsPreferenceKeys.LOG_RETENTION_OPTION,
+                SettingsDefaults.LOG_RETENTION_OPTION,
+            ).name,
             artistSplitConfig = artistSplitConfig,
             editFieldConfig = EditFieldConfigJson.from(EditFieldConfigRepository.readConfig(prefs)),
         )
@@ -132,10 +129,7 @@ internal class SettingsBackupMapper(private val json: Json) {
 
     fun restore(backup: SettingsBackup, prefs: MutablePreferences) {
         backup.removeEmptyLines?.let { prefs[SettingsPreferenceKeys.REMOVE_EMPTY_LINES] = it }
-        backup.lyricsTagLineKeywords?.let {
-            prefs[SettingsPreferenceKeys.LYRICS_TAG_LINE_KEYWORDS] =
-                json.encodeToString(normalizeLyricsTagLineKeywords(it))
-        }
+        backup.lyricsRules?.let { json.writeLyricsCleanupRules(prefs, it) }
         backup.annotationOptions?.let {
             prefs[SettingsPreferenceKeys.ANNOTATION_OPTIONS] = json.encodeAnnotationOptions(it)
         }
@@ -147,7 +141,7 @@ internal class SettingsBackupMapper(private val json: Json) {
         backup.artistSortBy?.let { prefs[SettingsPreferenceKeys.ARTIST_SORT_BY] = it }
         backup.artistSortOrder?.let { prefs[SettingsPreferenceKeys.ARTIST_SORT_ORDER] = it }
         backup.albumGridColumns?.let {
-            prefs[SettingsPreferenceKeys.ALBUM_GRID_COLUMNS] = it.coerceIn(2, 4)
+            prefs[SettingsPreferenceKeys.ALBUM_GRID_COLUMNS] = it.coerceIn(ALBUM_GRID_COLUMN_RANGE)
         }
         backup.separator?.let { prefs[SettingsPreferenceKeys.SEPARATOR] = it }
         backup.romaEnabled?.let { prefs[SettingsPreferenceKeys.ROMA_ENABLED] = it }
@@ -176,14 +170,8 @@ internal class SettingsBackupMapper(private val json: Json) {
             prefs[SettingsPreferenceKeys.SEARCH_SOURCE_ORDER] = list.idsToCsv()
         }
 
-        // 启用源为 null 或空时回落到默认列表
-        if (backup.enabledSearchSources.isNullOrEmpty()) {
-            prefs[SettingsPreferenceKeys.ENABLED_SEARCH_SOURCES] =
-                SettingsDefaults.DEFAULT_ENABLED_SEARCH_SOURCES.idsToCsv()
-        } else {
-            // 使用导入的启用源列表，直接映射而不补齐缺失源
-            prefs[SettingsPreferenceKeys.ENABLED_SEARCH_SOURCES] =
-                backup.enabledSearchSources.idsToCsv()
+        backup.enabledSearchSources?.let {
+            prefs[SettingsPreferenceKeys.ENABLED_SEARCH_SOURCES] = it.idsToCsv()
         }
 
         backup.searchPageSize?.let { prefs[SettingsPreferenceKeys.SEARCH_PAGE_SIZE] = it }
@@ -207,7 +195,10 @@ internal class SettingsBackupMapper(private val json: Json) {
         backup.uiAppearance?.let {
             prefs[SettingsPreferenceKeys.UI_APPEARANCE] = json.encodeToString(it)
         }
-        backup.keyThemeColor?.let { prefs[SettingsPreferenceKeys.KEY_THEME_COLOR] = it }
+        backup.keyThemeColor?.let {
+            if (it == SYSTEM_COLOR) prefs.remove(SettingsPreferenceKeys.KEY_THEME_COLOR)
+            else prefs[SettingsPreferenceKeys.KEY_THEME_COLOR] = it
+        }
         backup.onlyTranslationIfAvailable?.let {
             prefs[SettingsPreferenceKeys.ONLY_TRANSLATION_IF_AVAILABLE] = it
         }
@@ -221,6 +212,7 @@ internal class SettingsBackupMapper(private val json: Json) {
         backup.sourceSettings?.let { store ->
             prefs[SettingsPreferenceKeys.SOURCE_SETTINGS] = json.encodeToString(store)
         }
+        backup.pluginCompactMode?.let { prefs[SettingsPreferenceKeys.PLUGIN_COMPACT_MODE] = it }
         backup.renameFormat?.let { prefs[SettingsPreferenceKeys.RENAME_FORMAT]  = it }
         backup.batchMatchConfig?.let { config ->
             prefs[SettingsPreferenceKeys.BATCH_MATCH_CONFIG] = json.encodeToString(config)
@@ -233,17 +225,13 @@ internal class SettingsBackupMapper(private val json: Json) {
         }
         backup.artistSplitConfig?.let { config ->
             prefs[SettingsPreferenceKeys.ARTIST_SPLIT_CONFIG] = json.encodeToString(config)
+            prefs[SettingsPreferenceKeys.ARTIST_INDEX_REBUILD_PENDING] = true
             prefs[SettingsPreferenceKeys.LIBRARY_INDEX_VERSION] = 0
         }
-        if (backup.editFieldConfig != null || backup.editFieldVisibilityOverrides != null) {
-            val config = backup.editFieldConfig?.toConfig(backup.editFieldVisibilityOverrides.orEmpty())
-                ?: EditFieldConfigRepository.readConfig(prefs).copy(
-                    overrides = EditFieldConfigJson(
-                        version = 2,
-                        overrides = backup.editFieldVisibilityOverrides.orEmpty(),
-                    ).toConfig().overrides,
-                )
-            EditFieldConfigRepository.writeConfig(prefs, config)
+        // 只有显隐信息时，按写入时的设置保留字段顺序和自定义标签。
+        val fields = backup.editFieldConfig?.toConfig() ?: backup.legacyFieldVisibility?.let {
+            EditFieldConfigRepository.readConfig(prefs).copy(overrides = it)
         }
+        fields?.let { EditFieldConfigRepository.writeConfig(prefs, it) }
     }
 }

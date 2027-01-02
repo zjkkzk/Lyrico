@@ -228,6 +228,14 @@ internal object LucideIcons {
         )
     }
 
+    val CloudUpload: ImageVector by lazy {
+        lucideIcon("cloud-upload",
+            "M12 21v-8l-4 4",
+            "m12 13 4 4",
+            "M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284",
+        )
+    }
+
     val CodeXml: ImageVector by lazy {
         lucideIcon("code-xml",
             "m18 16 4-4-4-4",
@@ -560,6 +568,19 @@ internal object LucideIcons {
             "M21 3v5h-5",
             "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
             "M8 16H3v5",
+        )
+    }
+
+    // https://github.com/lucide-icons/lucide/blob/main/icons/replace.svg
+    val Replace: ImageVector by lazy {
+        lucideIcon("replace",
+            "M14 4a1 1 0 0 1 1-1",
+            "M15 10a1 1 0 0 1-1-1",
+            "M21 4a1 1 0 0 0-1-1",
+            "M21 9a1 1 0 0 1-1 1",
+            "m3 7 3 3 3-3",
+            "M6 10V5a2 2 0 0 1 2-2h2",
+            "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z",
         )
     }
 

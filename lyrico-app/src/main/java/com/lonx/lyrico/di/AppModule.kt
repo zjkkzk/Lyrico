@@ -28,6 +28,8 @@ import com.lonx.lyrico.data.plugin.SourcePluginRepository
 import com.lonx.lyrico.data.plugin.SourcePluginRepositoryImpl
 import com.lonx.lyrico.data.settings.SettingsRepository
 import com.lonx.lyrico.data.settings.SettingsRepositoryImpl
+import com.lonx.lyrico.data.settings.backup.webdav.WebDavAccountStore
+import com.lonx.lyrico.data.settings.backup.webdav.WebDavClient
 import com.lonx.lyrico.data.song.file.AudioFileAccess
 import com.lonx.lyrico.data.song.file.SongFileRepository
 import com.lonx.lyrico.data.song.file.SongFileRepositoryImpl
@@ -86,7 +88,7 @@ import com.lonx.lyrico.ui.screens.artist.ArtistSelectionViewModel
 import com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterEditViewModel
 import com.lonx.lyrico.ui.screens.artist.poster.ArtistPosterFoldersViewModel
 import com.lonx.lyrico.ui.screens.batch.BatchEditViewModel
-import com.lonx.lyrico.ui.screens.batch.BatchExportViewModel
+import com.lonx.lyrico.ui.screens.batch.BatchFileTransferViewModel
 import com.lonx.lyrico.ui.screens.batch.BatchLyricsFormatViewModel
 import com.lonx.lyrico.ui.screens.batch.BatchMatchViewModel
 import com.lonx.lyrico.ui.screens.batch.BatchRenameViewModel
@@ -113,6 +115,7 @@ import com.lonx.lyrico.ui.screens.search.SearchViewModel
 import com.lonx.lyrico.ui.screens.settings.ArtistSplitSettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.EditFieldSettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.SettingsViewModel
+import com.lonx.lyrico.ui.screens.settings.data.WebDavBackupViewModel
 import com.lonx.lyrico.ui.screens.settings.diagnostics.DiagnosticsSettingsViewModel
 import com.lonx.lyrico.ui.screens.settings.editing.AnnotationSettingsViewModel
 import com.lonx.lyrico.ui.update.UpdatePromptCoordinator
@@ -121,11 +124,13 @@ import com.lonx.lyrico.worker.processor.BatchExportProcessor
 import com.lonx.lyrico.worker.processor.BatchTaskProcessorFactory
 import com.lonx.lyrico.worker.processor.EditTagsProcessor
 import com.lonx.lyrico.worker.processor.LyricsFormatProcessor
+import com.lonx.lyrico.worker.processor.LyricsImportProcessor
 import com.lonx.lyrico.worker.processor.MatchCoverProcessor
 import com.lonx.lyrico.worker.processor.MatchLyricsProcessor
 import com.lonx.lyrico.worker.processor.MatchMetadataProcessor
 import com.lonx.lyrico.worker.processor.RenameFilesProcessor
 import com.lonx.lyrico.worker.processor.ReplayGainProcessor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -139,7 +144,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
-import java.util.concurrent.TimeUnit
 
 
 val appModule = module {
@@ -268,7 +272,7 @@ val appModule = module {
     single { get<LyricoDatabase>().libraryIndexDao() }
     single { get<LyricoDatabase>().sourcePluginDao() }
     single { get<LyricoDatabase>().songCustomTagKeyDao() }
-    single<SettingsRepository> { SettingsRepositoryImpl(androidContext(), get()) }
+    single<SettingsRepository> { SettingsRepositoryImpl(androidContext(), get(), get()) }
     single { CustomTagKeyRepository(get()) }
     single { EditFieldConfigRepository(androidContext()) }
     single<UpdateRepository> { UpdateRepositoryImpl(get(), get()) }
@@ -317,7 +321,9 @@ val appModule = module {
     single { RenameFilesProcessor(get(), get(), get()) }
     single { EditTagsProcessor(get(), get(), get()) }
     single { BatchExportProcessor(androidContext(), get(), get()) }
-    single { BatchTaskProcessorFactory(mapOf(
+    // 每个 Worker 持有本次导入的目录索引，已有的无状态处理器仍由 Koin 共享。
+    factory { BatchTaskProcessorFactory(mapOf(
+        BatchTaskType.IMPORT_LYRICS to LyricsImportProcessor(androidContext(), get(), get(), get()),
         BatchTaskType.CONVERT_LYRICS_FORMAT to get<LyricsFormatProcessor>(),
         BatchTaskType.SCAN_REPLAY_GAIN to get<ReplayGainProcessor>(),
         BatchTaskType.MATCH_METADATA to get<MatchMetadataProcessor>(),
@@ -357,6 +363,10 @@ val appModule = module {
     viewModel { AlbumLibraryViewModel(get(), get(), get()) }
     viewModel { AnnotationSettingsViewModel(get()) }
     viewModel { SettingsViewModel(get(), get(), androidContext(), inject(), get()) }
+    viewModel {
+        val calls = get<NetworkCallFactory>()
+        WebDavBackupViewModel(get(), WebDavAccountStore(androidContext()), WebDavClient(calls::currentClient))
+    }
     viewModel { DiagnosticsSettingsViewModel(get(), get(), get()) }
     viewModel {
         val sources = get<SearchSourceProvider>().observeSources(PluginSourceType.METADATA)
@@ -381,7 +391,7 @@ val appModule = module {
     viewModel { ArtistPosterEditViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { BatchRenameViewModel(get(), get(), get(), get(), get()) }
     viewModel { CharacterMappingViewModel(get()) }
-    viewModel { BatchExportViewModel(get(), get(), get()) }
+    viewModel { BatchFileTransferViewModel(get(), get(), get(), get()) }
     viewModel { BatchEditViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { BatchReplayGainViewModel(get(), get(), get(), get()) }
     viewModel { BatchLyricsFormatViewModel(get(), get(), get(), get()) }

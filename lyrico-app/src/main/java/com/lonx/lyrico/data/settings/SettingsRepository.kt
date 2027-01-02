@@ -10,14 +10,21 @@ import com.lonx.lyrico.data.metadata.MetadataFieldTarget
 import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.plugin.SourceRuntimeConfig
 import com.lonx.lyrico.data.rename.CharacterMappingConfig
+import com.lonx.lyrico.data.song.library.AlbumSortBy
 import com.lonx.lyrico.data.song.library.AlbumSortInfo
+import com.lonx.lyrico.data.song.library.ArtistSortBy
 import com.lonx.lyrico.data.song.library.ArtistSortInfo
+import com.lonx.lyrico.data.song.library.SongSortBy
 import com.lonx.lyrico.data.song.library.SongSortInfo
+import com.lonx.lyrico.data.song.library.SortOrder
 import com.lonx.lyrico.data.song.search.SearchConfig
 import com.lonx.lyrico.data.song.search.SearchSourceTabStyle
 import com.lonx.lyrico.data.text.ConversionMode
+import java.io.InputStream
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+
+internal val ALBUM_GRID_COLUMN_RANGE = 2..4
 
 data class ArtistPosterSettings(val folder: String?, val revision: Long)
 
@@ -65,6 +72,8 @@ interface SettingsRepository {
     val uncheckedSearchResultFields: Flow<Set<MetadataFieldTarget>>
     suspend fun saveUncheckedSearchResultFields(fields: Set<MetadataFieldTarget>)
     val showAllSearchResultFields: Flow<Boolean>
+    val pluginCompactMode: Flow<Boolean>
+    suspend fun savePluginCompactMode(enabled: Boolean)
     val uiEngine: Flow<UiEngine>
     suspend fun saveUiEngine(engine: UiEngine)
     val themeMode: Flow<ThemeMode>
@@ -73,6 +82,7 @@ interface SettingsRepository {
     val uiAppearance: Flow<UiAppearanceSettings>
     val onlyTranslationIfAvailable: Flow<Boolean>
     val removeEmptyLines: Flow<Boolean>
+    val lyricsCleanupRules: Flow<List<TextRule>>
     val lyricsTagLineKeywords: Flow<List<String>>
     val annotationOptions: Flow<AnnotationOptions>
     val logRetentionOption: Flow<LogRetentionOption>
@@ -83,14 +93,18 @@ interface SettingsRepository {
 
     val characterMappingConfig: Flow<CharacterMappingConfig>
     val artistSplitConfigFlow: Flow<ArtistSplitConfig>
+    val artistIndexRebuildPending: Flow<Boolean>
     // Suspend functions for operations that might block or are one-off
     suspend fun getLastScanTime(): Long
     
     // Save functions
     suspend fun saveLyricDisplayMode(mode: LyricsFormat)
-    suspend fun saveSortInfo(sortInfo: SongSortInfo)
-    suspend fun saveAlbumSortInfo(sortInfo: AlbumSortInfo)
-    suspend fun saveArtistSortInfo(sortInfo: ArtistSortInfo)
+    suspend fun saveSongSortBy(sortBy: SongSortBy)
+    suspend fun saveSongSortOrder(order: SortOrder)
+    suspend fun saveArtistSortBy(sortBy: ArtistSortBy)
+    suspend fun saveArtistSortOrder(order: SortOrder)
+    suspend fun saveAlbumSortBy(sortBy: AlbumSortBy)
+    suspend fun saveAlbumSortOrder(order: SortOrder)
     suspend fun saveAlbumGridColumns(columns: Int)
     suspend fun saveSeparator(separator: String)
     suspend fun saveLyricLineOrder(order: List<LyricsLineTrack>)
@@ -115,12 +129,12 @@ interface SettingsRepository {
     suspend fun updateUiAppearance(transform: (UiAppearanceSettings) -> UiAppearanceSettings)
     suspend fun saveOnlyTranslationIfAvailable(enabled: Boolean)
     suspend fun saveRemoveEmptyLines(enabled: Boolean)
-    suspend fun saveLyricsTagLineKeywords(keywords: List<String>)
+    suspend fun updateLyricsCleanupRules(transform: (List<TextRule>) -> List<TextRule>)
     suspend fun updateAnnotationOptions(transform: (AnnotationOptions) -> AnnotationOptions)
     suspend fun saveLogRetentionOption(option: LogRetentionOption)
     suspend fun getLyricRenderConfig(): LyricsRenderConfig
-    suspend fun exportSettings(): String
-    suspend fun importSettings(jsonString: String): Boolean
+    suspend fun exportSettings(): ByteArray
+    suspend fun importSettings(input: InputStream): Boolean
     suspend fun saveBatchMatchConfig(config: BatchMatchConfig)
     suspend fun saveMetadataFieldWriteRules(rules: List<PluginMetadataFieldWriteRule>)
     suspend fun saveSourceSettings(sourceId: String, values: Map<String, String>)
@@ -133,8 +147,8 @@ interface SettingsRepository {
     suspend fun getCharacterMappingConfig(): CharacterMappingConfig
     suspend fun getBatchMatchConfig(): BatchMatchConfig
     suspend fun getMetadataFieldWriteRules(): List<PluginMetadataFieldWriteRule>
-    suspend fun saveArtistSplitConfig(config: ArtistSplitConfig)
-    suspend fun getArtistSplitConfig(): ArtistSplitConfig
+    suspend fun updateArtistSplitConfig(transform: (ArtistSplitConfig) -> ArtistSplitConfig)
+    suspend fun markArtistIndexRebuilt(indexedConfig: ArtistSplitConfig)
     suspend fun getLibraryIndexVersion(): Int
     suspend fun saveLibraryIndexVersion(version: Int)
 }

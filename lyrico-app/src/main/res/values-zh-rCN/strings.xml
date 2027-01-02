@@ -111,8 +111,9 @@
     <string name="search_source_tab_style_text_only">仅文本</string>
     <string name="search_source_tab_style_icon_and_text">图标和文本</string>
     <string name="search_result_track_of_disc">第 %2$s 碟，第 %1$s 轨</string>
-    <string name="batch_match_overwrite_mode">覆盖模式</string>
-    <string name="batch_match_overwrite_mode_summary">开启后覆盖已有内容，关闭时只补充缺失的部分</string>
+    <string name="batch_overwrite_mode">覆盖模式</string>
+    <string name="batch_lyrics_overwrite_summary">关闭时跳过存在歌词的音频</string>
+    <string name="batch_cover_overwrite_summary">关闭时跳过存在封面的音频</string>
     <string name="batch_match_prefer_filename">按文件名匹配</string>
     <string name="batch_match_prefer_filename_summary">忽略内置标签，始终以文件名作为匹配依据</string>
     <!-- 歌词 -->
@@ -307,6 +308,10 @@
     <string name="label_date_added">添加时间</string>
     <string name="label_date_modified">修改时间</string>
     <string name="label_file_path">文件路径</string>
+    <string name="file_info">文件信息</string>
+    <string name="label_audio_format">音频格式</string>
+    <string name="channel_mono">单声道</string>
+    <string name="channel_stereo">双声道</string>
     <string name="label_cover">封面</string>
     <string name="label_artist">艺术家</string>
     <string name="label_custom">自定义</string>
@@ -353,6 +358,9 @@
 
     <!-- 元数据标签 -->
     <string name="edit_metadata_default_title">编辑元数据</string>
+    <string name="edit_unsaved_changes_title">有未保存的修改</string>
+    <string name="edit_keep_editing">继续编辑</string>
+    <string name="edit_discard_changes">放弃修改</string>
     <string name="label_album_artist">专辑艺术家</string>
     <string name="label_disc_number">碟号</string>
     <string name="label_composer">作曲</string>
@@ -410,7 +418,7 @@
 
     <string name="permission_denied_cannot_save">权限被拒绝，无法保存更改</string>
     <string name="import_config">导入设置</string>
-    <string name="section_backup">配置备份</string>
+    <string name="section_backup">本地备份</string>
     <string name="export_config">导出设置</string>
     <string name="export_success">配置导出成功</string>
     <string name="export_failed">配置导出失败：%1$s</string>
@@ -507,7 +515,7 @@
     <string name="label_lyrics_offset">歌词偏移（毫秒）</string>
     <string name="action_manual_input">手动输入</string>
     <string name="lyrics_offset_input_invalid">请输入毫秒数值</string>
-    <string name="lyrics_offset_input_out_of_range">数值超出范围。%1$s</string>
+    <string name="lyrics_offset_input_out_of_range">数值超出范围，%1$s</string>
     <string name="lyrics_offset_input_hint">范围 %1$d ~ %2$d 毫秒，正数延后歌词，负数提前歌词</string>
     <string name="pull_to_refresh">下拉刷新</string>
     <string name="release_to_refresh">松开刷新</string>
@@ -613,12 +621,17 @@
     <string name="non_lyrics_cleanup_rules_title">非歌词内容过滤规则</string>
     <string name="non_lyrics_cleanup_rules_summary">用于单曲和批量歌词清理</string>
     <string name="non_lyrics_cleanup_rules_section">过滤规则</string>
-    <string name="non_lyrics_cleanup_rules_hint">这些规则用于单曲或批量“移除非歌词内容”操作；规则按完整文本匹配原始歌词行，逐字歌词会先拼成整行后再判断</string>
+    <string name="non_lyrics_cleanup_rules_hint">移除含已勾选关键词的整行，逐字歌词先合并成行再匹配</string>
+    <string name="rule_group_empty">暂无条目，点加号添加</string>
+    <string name="rule_delete_hint">选择要删除的条目</string>
+    <string name="rule_delete_selected">已选 %1$d 项待删除</string>
+    <string name="rule_group_reset_message">将“%1$s”恢复为默认条目和勾选状态？该组的自定义项会被删除</string>
     <string name="add_non_lyrics_cleanup_rule">添加规则</string>
     <string name="edit_non_lyrics_cleanup_rule">编辑规则</string>
     <string name="non_lyrics_cleanup_rule_input_hint">输入要移除的标签或短语，例如 [by:、作词：</string>
     <string name="invalid_or_duplicate_rule">规则为空或已存在</string>
-    <string name="non_lyrics_cleanup_delete_rule_title">删除规则？</string>
+    <string name="delete_cleanup_rules">删除过滤规则</string>
+    <string name="delete_cleanup_rules_message">删除选中的 %1$d 项？</string>
     <string name="non_lyrics_cleanup_delete_rule_message">删除“%1$s”？</string>
     <string name="label_plain_lyrics">纯文本歌词</string>
     <string name="action_view_plain_lyrics">查看纯文本歌词</string>
@@ -626,6 +639,18 @@
     <string name="lyrics_preview_position">播放进度</string>
     <string name="lyrics_preview_playback_error">无法播放这首歌</string>
     <string name="action_batch_convert_lyrics_format">格式化歌词</string>
+    <string name="batch_task_import_lyrics">导入歌词</string>
+    <string name="batch_import_folder">歌词位置</string>
+    <string name="batch_import_folder_summary">将同名 .lrc 或 .ttml 文件中的歌词写入音频</string>
+    <string name="batch_import_choose_folder">选择文件夹</string>
+    <string name="batch_import_running">正在导入</string>
+    <string name="batch_folder_permission_failed">无法保留文件夹访问权限，请重新选择文件夹</string>
+    <string name="batch_selection_expired">选择已失效，请重新选择歌曲</string>
+    <string name="audio_name_unavailable">无法读取音频文件名</string>
+    <string name="batch_skip_audio_name_changed">导入期间音频文件名已更改</string>
+    <string name="batch_lyrics_folder_unavailable">无法访问歌词所在文件夹</string>
+    <string name="batch_lyrics_file_too_large">歌词文件超过 2 MiB</string>
+    <string name="batch_lyrics_file_invalid">歌词文件需为 UTF-8 文本</string>
     <string name="action_batch_export_lyrics">导出歌词</string>
     <string name="action_batch_export_cover">导出封面</string>
     <string name="batch_export_running">正在导出</string>
@@ -684,8 +709,11 @@
     <string name="batch_skip_no_match_detail">缺少匹配详情</string>
     <string name="batch_skip_no_lyrics">没有内嵌歌词</string>
     <string name="batch_skip_no_cover">没有内嵌封面</string>
-    <string name="batch_skip_lyrics_exist">已有歌词</string>
-    <string name="batch_skip_cover_exists">已有封面</string>
+    <string name="batch_skip_lyrics_exist">存在歌词</string>
+    <string name="batch_skip_lyrics_file_missing">未找到同名歌词文件</string>
+    <string name="batch_skip_lyrics_file_ambiguous">找到多个同名歌词文件</string>
+    <string name="batch_skip_lyrics_file_empty">歌词文件为空</string>
+    <string name="batch_skip_cover_exists">存在封面</string>
     <string name="batch_skip_lyrics_disabled">未开启歌词匹配</string>
     <string name="batch_skip_cover_disabled">未开启封面匹配</string>
     <string name="batch_skip_no_lyrics_source">未启用歌词源</string>
@@ -811,7 +839,7 @@
     <string name="edit_no_split_artist">编辑不拆分艺术家</string>
     <string name="rebuild_artist_index">重建艺术家索引</string>
     <string name="rebuild_artist_index_now">立即重建艺术家索引</string>
-    <string name="artist_index_current">当前艺术家索引已是最新</string>
+    <string name="artist_index_current">已是最新</string>
     <string name="artist_index_rebuild_pending">拆分规则已更改，建议重建艺术家索引</string>
     <string name="artist_index_rebuilding">正在重建艺术家索引…</string>
     <string name="artist_index_rebuild_complete">艺术家索引已重建</string>
@@ -820,8 +848,9 @@
     <string name="artist_name_input_hint">输入艺术家名称</string>
     <string name="invalid_empty_input">内容不能为空</string>
     <string name="duplicate_item">该项已存在</string>
-    <string name="duplicate_builtin_item">该项已存在于内置列表中</string>
-    <string name="artist_split_delete_rule_title">删除规则？</string>
+    <string name="delete_separators">删除分隔符</string>
+    <string name="delete_no_split_artists">删除不拆分艺术家</string>
+    <string name="delete_artist_rules_message">删除选中的 %1$d 项？重建艺术家索引后生效</string>
     <string name="artist_split_delete_rule_message">删除“%1$s”？重建艺术家索引后生效</string>
     <string name="album_grid_columns_format">%1$d 列</string>
 
@@ -1016,7 +1045,7 @@
     <string name="library_indexes_rebuilt">音乐库索引已重建</string>
     <string name="library_indexes_rebuild_failed">音乐库索引重建失败</string>
     <string name="reset_library_summary">清除歌曲记录和扫描目录，保留音频文件</string>
-    <string name="reset_library_confirmation">将清除歌曲记录、扫描目录和音乐库索引，但不删除音频文件。之后需要重新添加音频文件夹，是否继续？</string>
+    <string name="reset_library_confirmation">将清除歌曲记录、扫描目录和音乐库索引，但不删除音频文件，之后需要重新添加音频文件夹，是否继续？</string>
     <string name="library_resetting">正在重置音乐库…</string>
     <string name="image_viewer_crop">裁剪图片</string>
     <string name="image_viewer_info">图片信息</string>

@@ -13,7 +13,6 @@ import com.lonx.lyrico.data.log.AppLogType
 import com.lonx.lyrico.data.log.recordOperation
 import com.lonx.lyrico.data.lyrics.LyricsFormat
 import com.lonx.lyrico.data.lyrics.LyricsLineTrack
-import com.lonx.lyrico.data.lyrics.LyricsProcessingOptions
 import com.lonx.lyrico.data.lyrics.LyricsRenderConfig
 import com.lonx.lyrico.data.plugin.PluginMetadataFieldWriteRule
 import com.lonx.lyrico.data.settings.ArtistSeparator
@@ -21,6 +20,7 @@ import com.lonx.lyrico.data.settings.NetworkSettings
 import com.lonx.lyrico.data.settings.ReplayGainPeakMode
 import com.lonx.lyrico.data.settings.ReplayGainSettings
 import com.lonx.lyrico.data.settings.SettingsRepository
+import com.lonx.lyrico.data.settings.TextRule
 import com.lonx.lyrico.data.settings.ThemeColor
 import com.lonx.lyrico.data.settings.ThemeMode
 import com.lonx.lyrico.data.settings.UiAppearanceSettings
@@ -76,7 +76,7 @@ data class SettingsUiState(
     val onlyTranslationIfAvailable: Boolean = false,
     val removeEmptyLines: Boolean = true,
     val conversionMode: ConversionMode = ConversionMode.NONE,
-    val lyricsTagLineKeywords: List<String> = emptyList(),
+    val lyricsCleanupRules: List<TextRule> = emptyList(),
     val metadataFieldWriteRules: List<PluginMetadataFieldWriteRule> = emptyList(),
     val replayGainTargetLoudness: Double = -18.0,
     val replayGainPeakMode: ReplayGainPeakMode = ReplayGainPeakMode.SAMPLE_PEAK
@@ -155,7 +155,7 @@ class SettingsViewModel(
         val search: com.lonx.lyrico.data.song.search.SearchConfig,
         val theme: com.lonx.lyrico.data.settings.ThemeConfig,
         val ignoreShortAudio: Boolean,
-        val lyricsTagLineKeywords: List<String>,
+        val lyricsCleanupRules: List<TextRule>,
         val metadataFieldRules: List<PluginMetadataFieldWriteRule>,
         val replayGainTargetLoudness: Double,
         val replayGainPeakMode: ReplayGainPeakMode,
@@ -164,7 +164,7 @@ class SettingsViewModel(
 
     private data class SettingsTailState(
         val ignoreShortAudio: Boolean,
-        val lyricsTagLineKeywords: List<String>,
+        val lyricsCleanupRules: List<TextRule>,
         val metadataFieldRules: List<PluginMetadataFieldWriteRule>,
         val replayGain: ReplayGainSettings,
         val visual: UiAppearanceSettings
@@ -172,12 +172,12 @@ class SettingsViewModel(
 
     private val settingsTailState = combine(
         settingsRepository.ignoreShortAudio,
-        settingsRepository.lyricsTagLineKeywords,
+        settingsRepository.lyricsCleanupRules,
         settingsRepository.metadataFieldWriteRules,
         settingsRepository.replayGainSettings,
         settingsRepository.uiAppearance,
-    ) { ignoreShort, lyricsTagLineKeywords, metadataFieldRules, replayGain, visual ->
-        SettingsTailState(ignoreShort, lyricsTagLineKeywords, metadataFieldRules, replayGain, visual)
+    ) { ignoreShort, lyricsCleanupRules, metadataFieldRules, replayGain, visual ->
+        SettingsTailState(ignoreShort, lyricsCleanupRules, metadataFieldRules, replayGain, visual)
     }
 
     private val settingsBaseState = combine(
@@ -191,7 +191,7 @@ class SettingsViewModel(
             search,
             theme,
             tail.ignoreShortAudio,
-            tail.lyricsTagLineKeywords,
+            tail.lyricsCleanupRules,
             tail.metadataFieldRules,
             tail.replayGain.targetLoudness,
             tail.replayGain.peakMode,
@@ -227,7 +227,7 @@ class SettingsViewModel(
             onlyTranslationIfAvailable = base.lyric.onlyTranslationIfAvailable,
             removeEmptyLines = base.lyric.removeEmptyLines,
             conversionMode = base.lyric.conversionMode,
-            lyricsTagLineKeywords = base.lyricsTagLineKeywords,
+            lyricsCleanupRules = base.lyricsCleanupRules,
             metadataFieldWriteRules = base.metadataFieldRules,
             replayGainTargetLoudness = base.replayGainTargetLoudness,
             replayGainPeakMode = base.replayGainPeakMode
@@ -331,42 +331,13 @@ class SettingsViewModel(
             settingsRepository.saveRemoveEmptyLines(enabled)
         }
     }
-    fun setLyricsTagLineKeywords(keywords: List<String>) {
+
+    internal fun updateLyricsCleanupRules(change: RuleChange) {
         viewModelScope.launch {
-            settingsRepository.saveLyricsTagLineKeywords(keywords)
+            settingsRepository.updateLyricsCleanupRules(change::applyTo)
         }
     }
 
-    fun addNonLyricsContentRule(rule: String): Boolean {
-        val normalized = normalizeNonLyricsContentRule(rule) ?: return false
-        val current = uiState.value.lyricsTagLineKeywords
-        if (current.any { it.equals(normalized, ignoreCase = true) }) return false
-        setLyricsTagLineKeywords(current + normalized)
-        return true
-    }
-
-    fun updateNonLyricsContentRule(oldRule: String, newRule: String): Boolean {
-        val normalized = normalizeNonLyricsContentRule(newRule) ?: return false
-        val current = uiState.value.lyricsTagLineKeywords
-        if (current.any { !it.equals(oldRule, ignoreCase = false) && it.equals(normalized, ignoreCase = true) }) {
-            return false
-        }
-        setLyricsTagLineKeywords(current.map { if (it == oldRule) normalized else it })
-        return true
-    }
-
-    fun removeNonLyricsContentRule(rule: String) {
-        setLyricsTagLineKeywords(uiState.value.lyricsTagLineKeywords.filterNot { it == rule })
-    }
-
-    fun resetNonLyricsContentRules() {
-        setLyricsTagLineKeywords(LyricsProcessingOptions.defaultTagLineKeywords)
-    }
-
-    private fun normalizeNonLyricsContentRule(input: String): String? {
-        val value = input.trim()
-        return value.takeIf { it.isNotEmpty() && !it.contains('\n') && !it.contains('\r') }
-    }
     fun setSeparator(separator: ArtistSeparator) {
         viewModelScope.launch {
             settingsRepository.saveSeparator(separator.toText())
@@ -478,13 +449,12 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             var destination = uri
             try {
-                val jsonString = settingsRepository.exportSettings()
-                val bytes = jsonString.toByteArray(Charsets.UTF_8)
+                val bytes = settingsRepository.exportSettings()
                 destination = if (uri == null) {
                     DownloadsFileWriter.write(
                         context = context,
-                        fileName = "lyrico_settings_backup_${System.currentTimeMillis()}.json",
-                        mimeType = "application/json",
+                        fileName = "lyrico_settings_backup_${System.currentTimeMillis()}.zip",
+                        mimeType = "application/zip",
                         bytes = bytes,
                     )
                 } else {
@@ -520,10 +490,9 @@ class SettingsViewModel(
     fun importSettings(context: Context, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val jsonString = requireNotNull(context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    inputStream.bufferedReader().use { it.readText() }
-                }) { "Settings import returned no input stream: $uri" }
-                val success = settingsRepository.importSettings(jsonString)
+                val success = requireNotNull(context.contentResolver.openInputStream(uri)) {
+                    "Settings import returned no input stream: $uri"
+                }.use { settingsRepository.importSettings(it) }
                 if (success) {
                     appLogRepository.log(
                         level = AppLogLevel.INFO,

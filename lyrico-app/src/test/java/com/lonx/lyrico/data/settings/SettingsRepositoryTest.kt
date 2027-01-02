@@ -8,6 +8,7 @@ import com.lonx.lyrico.data.lyrics.AnnotationLanguage
 import com.lonx.lyrico.data.lyrics.AnnotationOptions
 import com.lonx.lyrico.data.lyrics.AnnotationPolicy
 import com.lonx.lyrico.data.network.NetworkCallFactory
+import java.net.Proxy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,12 +30,99 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.net.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [35], application = Application::class)
 class SettingsRepositoryTest {
     private val context = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun ruleUpdatesUseLatestValuesAndSurviveBackupAndRestore() = runRepositoryTest { scope ->
+        val repository = SettingsRepositoryImpl(context, scope)
+        val rules = listOf(TextRule("作词：", id = "作词："), TextRule("作曲：", id = "作曲："))
+        repository.updateLyricsCleanupRules { rules }
+        repository.saveLibraryIndexVersion(42)
+        coroutineScope {
+            for (rule in rules) {
+                launch(Dispatchers.IO) {
+                    repository.updateLyricsCleanupRules { current ->
+                        current.map { if (it.id == rule.id) it.copy(enabled = false) else it }
+                    }
+                }
+            }
+            launch(Dispatchers.IO) {
+                repository.updateArtistSplitConfig { it.copy(separators = emptyList()) }
+            }
+            launch(Dispatchers.IO) {
+                repository.updateArtistSplitConfig {
+                    it.copy(noSplitArtists = listOf(TextRule("Test & Guest", enabled = false)))
+                }
+            }
+        }
+        assertEquals(42, repository.getLibraryIndexVersion())
+        assertTrue(repository.artistIndexRebuildPending.first())
+        assertTrue(repository.lyricsTagLineKeywords.first().isEmpty())
+        assertEquals(rules.map { it.copy(enabled = false) }, repository.lyricsCleanupRules.first())
+        repository.updateLyricsCleanupRules { listOf(it.first().copy(value = "甲,乙；丙"), it.last().copy(enabled = true)) }
+        val backup = repository.exportSettings()
+        context.settingsDataStore.edit { it.clear() }
+        assertTrue(repository.importSettings(backup.inputStream()))
+        assertTrue(repository.artistIndexRebuildPending.first())
+        val config = repository.artistSplitConfigFlow.first()
+        assertTrue(config.separators.isEmpty())
+        assertEquals("Test & Guest", config.noSplitArtists.single().value)
+        assertTrue(config.noSplitArtists.enabledValues().isEmpty())
+        assertEquals(listOf("甲,乙；丙", "作曲："), repository.lyricsCleanupRules.first().map { it.value })
+        assertEquals(listOf("作曲："), repository.lyricsTagLineKeywords.first())
+        repository.updateLyricsCleanupRules { emptyList() }
+        assertTrue(repository.lyricsCleanupRules.first().isEmpty())
+        assertTrue(repository.lyricsTagLineKeywords.first().isEmpty())
+    }
+
+    @Test
+    fun onlyRebuildingWithTheLatestRulesClearsThePendingFlag() = runRepositoryTest { scope ->
+        val repository = SettingsRepositoryImpl(context, scope)
+        assertFalse(repository.artistIndexRebuildPending.first())
+        repository.updateArtistSplitConfig { it.copy(separators = emptyList()) }
+        val snapshot = repository.artistSplitConfigFlow.first()
+        val reopened = SettingsRepositoryImpl(context, scope)
+        assertTrue(reopened.artistIndexRebuildPending.first())
+        reopened.updateArtistSplitConfig { it.copy(enabled = false) }
+        repository.markArtistIndexRebuilt(snapshot)
+        assertTrue(reopened.artistIndexRebuildPending.first())
+        repository.markArtistIndexRebuilt(reopened.artistSplitConfigFlow.first())
+        assertFalse(reopened.artistIndexRebuildPending.first())
+    }
+
+    @Test
+    fun legacyPreferencesAndBackupsKeepHiddenAndDisabledRules() = runRepositoryTest { scope ->
+        val raw = """
+            {
+                "hiddenBuiltinSeparatorIds":["slash"],
+                "customSeparators":[{"value":" + ","id":"plus"}],
+                "builtinNoSplitArtistOverrides":{"simon_and_garfunkel":false},
+                "customNoSplitArtists":[{"name":"甲 & 乙","id":"duo"}]
+            }
+        """.trimIndent()
+        context.settingsDataStore.updateData {
+            LegacySettings.migrate(androidx.datastore.preferences.core.mutablePreferencesOf(
+                stringPreferencesKey("artist_split_config") to raw,
+                stringPreferencesKey("lyrics_tag_line_keywords") to "作词：\n作曲：",
+            ))
+        }
+        val repository = SettingsRepositoryImpl(context, scope)
+        val config = repository.artistSplitConfigFlow.first()
+        assertTrue(config.separators.none { it.id == "slash" })
+        assertEquals(TextRule(" + ", id = "plus"), config.separators.last())
+        assertTrue(config.noSplitArtists.any { it.id == "simon_and_garfunkel" && !it.enabled })
+        assertEquals(TextRule("甲 & 乙", id = "duo"), config.noSplitArtists.last())
+        assertEquals(listOf("作词：", "作曲："), repository.lyricsTagLineKeywords.first())
+        repository.updateArtistSplitConfig { ArtistSplitConfig() }
+        repository.updateLyricsCleanupRules { it.map { rule -> rule.copy(enabled = false) } }
+        assertTrue(repository.importSettings("""{"artist_split_config":$raw,"lyrics_tag_line_keywords":["作词："]}""".byteInputStream()))
+        assertEquals(config, repository.artistSplitConfigFlow.first())
+        assertEquals(listOf("作词："), repository.lyricsTagLineKeywords.first())
+    }
 
     @Test
     fun manualDefaultsAndMatchingUseTheSameAnnotationOptions() = runRepositoryTest { scope ->
@@ -56,7 +145,7 @@ class SettingsRepositoryTest {
             assertEquals(expected.copy(policy = policy), repository.lyricRenderConfigFlow.first().annotation)
             assertEquals(expected.copy(policy = policy), repository.getLyricRenderConfig().annotation)
         }
-        assertTrue(repository.importSettings("{}"))
+        assertTrue(repository.importSettings("{}".byteInputStream()))
         assertEquals(expected.copy(policy = AnnotationPolicy.REPLACE), repository.annotationOptions.first())
     }
 
@@ -91,10 +180,10 @@ class SettingsRepositoryTest {
 
         repository.updateNetworkSettings { it.copy(proxyMode = NetworkProxyMode.CUSTOM, proxyAddress = "localhost:8181") }
         assertEquals(Proxy.Type.HTTP, calls.currentClient().proxy?.type())
-        assertTrue(repository.importSettings("""{"network_settings":{"proxyMode":"DIRECT","readTimeoutSeconds":13}}"""))
+        assertTrue(repository.importSettings("""{"network_settings":{"proxyMode":"DIRECT","readTimeoutSeconds":13}}""".byteInputStream()))
         assertEquals(Proxy.NO_PROXY, calls.currentClient().proxy)
         assertEquals(13000, calls.currentClient().readTimeoutMillis)
-        assertTrue(repository.importSettings("{}"))
+        assertTrue(repository.importSettings("{}".byteInputStream()))
         assertEquals(13000, calls.currentClient().readTimeoutMillis)
 
         coroutineScope {

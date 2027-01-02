@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -51,6 +52,8 @@ import com.lonx.lyrico.data.export.ExportDestination
 import com.lonx.lyrico.data.lyrics.LyricsOperation
 import com.lonx.lyrico.data.plugin.PluginSourceType
 import com.lonx.lyrico.data.settings.UiEngine
+import com.lonx.lyrico.data.song.file.AudioFileAccess
+import com.lonx.lyrico.data.song.file.AudioFileInfo
 import com.lonx.lyrico.data.text.ConversionMode
 import com.lonx.lyrico.domain.artist.ArtistNameSplitter
 import com.lonx.lyrico.domain.poster.ArtistPosterGrouping
@@ -80,6 +83,8 @@ import com.lonx.lyrico.ui.components.message.diagnosticMessage
 import com.lonx.lyrico.ui.components.poster.ArtistPosterMenu
 import com.lonx.lyrico.ui.components.poster.rememberArtistPosterMenuState
 import com.lonx.lyrico.ui.components.sheet.ExportDestinationBottomSheet
+import com.lonx.lyrico.ui.components.sheet.rememberSheetValue
+import com.lonx.lyrico.ui.components.song.SongDetailBottomSheet
 import com.lonx.lyrico.ui.lyrics.rememberAnnotationDraft
 import com.lonx.lyrico.ui.navigation.AppNavigator
 import com.lonx.lyrico.ui.navigation.EditFieldSettingsDestination
@@ -144,6 +149,8 @@ internal fun EditMetadataScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val activity = context as Activity
+    var showDiscardDialog by remember(songFileUri, externalEditRequestId) { mutableStateOf(false) }
+
     fun closeEditor(saved: Boolean) {
         if (externalEditRequestId != null) {
             (activity as? ExternalAudioEditHost)?.finishExternalAudioEdit(
@@ -154,6 +161,21 @@ internal fun EditMetadataScreen(
             navigator.back()
         }
     }
+
+    fun requestExit() {
+        scope.launch {
+            // 等输入框的 snapshotFlow 将本帧输入或清空操作同步到草稿。
+            withFrameNanos { }
+            val state = viewModel.uiState.value
+            if (state.isSaving || state.saveSuccess == true) return@launch
+            if (state.hasUnsavedChanges()) {
+                showDiscardDialog = true
+            } else {
+                closeEditor(saved = false)
+            }
+        }
+    }
+
     // 艺术家字段按「艺术家拆分规则」拆成一个个艺术家；艺术家海报用图片描述记录归属
     val artistSplitConfig by viewModel.artistSplitConfig.collectAsState()
     val artistNames = remember(editingTagData?.artist, artistSplitConfig) {
@@ -195,6 +217,7 @@ internal fun EditMetadataScreen(
     }
 
     // BottomSheet 状态
+    var fileInfo by remember(songFileUri) { mutableStateOf<AudioFileInfo?>(null) }
     var showCoverOptionsSheet by remember { mutableStateOf(false) }
     var showLyricsActionBottomSheet by remember { mutableStateOf(false) }
     var showLyricsExportDestinationSheet by remember { mutableStateOf(false) }
@@ -457,7 +480,8 @@ internal fun EditMetadataScreen(
                 }
 
                 ExportDestination.AUDIO_DIRECTORY -> {
-                    viewModel.exportLyricsToAudioDirectory(context)
+                    if (uiState.fileName == null) messages.show(context.getString(R.string.audio_name_unavailable), MessageKind.Error)
+                    else viewModel.exportLyricsToAudioDirectory(context)
                 }
             }
         }
@@ -477,7 +501,8 @@ internal fun EditMetadataScreen(
                 }
 
                 ExportDestination.AUDIO_DIRECTORY -> {
-                    pictureEditor.exportCoverToAudioDirectory(context)
+                    if (uiState.fileName == null) messages.show(context.getString(R.string.audio_name_unavailable), MessageKind.Error)
+                    else pictureEditor.exportCoverToAudioDirectory(context)
                 }
             }
         }
@@ -586,9 +611,8 @@ internal fun EditMetadataScreen(
         }
     }
 
-    BackHandler(enabled = externalEditRequestId != null) {
-        if (!uiState.isSaving) closeEditor(saved = uiState.saveSuccess == true)
-    }
+    // 首次修改后可能在下一帧重组前就收到返回，始终从最新草稿判断。
+    BackHandler(onBack = ::requestExit)
 
     BackHandler(enabled = isFabMenuExpanded || isSearchFabMenuExpanded) {
         if (isSearchFabMenuExpanded) {
@@ -620,6 +644,18 @@ internal fun EditMetadataScreen(
     }.collectAsState(initial = emptySet())
     val editorFields by viewModel.editorFields.collectAsState()
     val fieldBlocks = remember(editorFields.visible) { editorFields.visible.toEditFieldBlocks() }
+    YesNoDialog(
+        show = showDiscardDialog,
+        title = stringResource(R.string.edit_unsaved_changes_title),
+        cancelText = stringResource(R.string.edit_discard_changes),
+        confirmText = stringResource(R.string.edit_keep_editing),
+        onDismissRequest = { showDiscardDialog = false },
+        onCancel = {
+            showDiscardDialog = false
+            closeEditor(saved = false)
+        },
+        onConfirm = {},
+    )
     YesNoDialog(
         show = pendingDeleteCustomTag != null,
         title = stringResource(R.string.custom_tag_delete_title),
@@ -693,12 +729,9 @@ internal fun EditMetadataScreen(
     val fields: LazyListScope.(@Composable () -> Unit) -> Unit = { replayGainHeader ->
         editMetadataFieldItems(fieldsState, fieldsActions, replayGainHeader)
     }
-    val title = uiState.songInfo?.tagData?.title
-        ?: uiState.songInfo?.tagData?.fileName
+    val title = uiState.songInfo?.tagData?.title?.takeIf { it.isNotBlank() }
+        ?: uiState.songInfo?.tagData?.fileName?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.edit_metadata_default_title)
-    val onBack = {
-        if (externalEditRequestId == null || !uiState.isSaving) closeEditor(saved = uiState.saveSuccess == true)
-    }
     val fabMenuItemCount = remember(editingTagData) {
         var count = 3 // 固定项：添加自定义标签、播放、字段显示设置
         if (editingTagData != null) count += 3 // 歌词操作、封面操作、艺术家图片操作
@@ -866,7 +899,8 @@ internal fun EditMetadataScreen(
         uiState = uiState,
         title = title,
         fabBottomPadding = fabBottomPadding,
-        onBack = onBack,
+        onBack = ::requestExit,
+        onFileInfo = { fileInfo = viewModel.fileInfo() },
         onSave = viewModel::saveMetadata,
         fields = fields,
         onCalculateReplayGain = viewModel::calculateReplayGain,
@@ -874,6 +908,21 @@ internal fun EditMetadataScreen(
         searchFab = searchFab,
         fab = fab,
     )
+    fileInfo?.let { info ->
+        val fileAccess: AudioFileAccess = koinInject()
+        LaunchedEffect(songFileUri) {
+            val refreshed = fileAccess.readFileInfo(songFileUri, info)
+            // 关闭后、下一帧取消查询前，旧结果仍可能返回。
+            if (fileInfo === info) fileInfo = refreshed
+        }
+    }
+    rememberSheetValue(fileInfo != null, fileInfo)?.let { info ->
+        SongDetailBottomSheet(
+            show = fileInfo != null,
+            file = info,
+            onDismissRequest = { fileInfo = null },
+        )
+    }
     // 歌词操作
     LyricsActionSheet(
         show = showLyricsActionBottomSheet,
@@ -1137,6 +1186,7 @@ private fun EditMetadataPage(
     title: String = "",
     fabBottomPadding: Dp = 0.dp,
     onBack: () -> Unit = {},
+    onFileInfo: () -> Unit = {},
     onSave: () -> Unit = {},
     fields: LazyListScope.(@Composable () -> Unit) -> Unit = {},
     onCalculateReplayGain: () -> Unit = {},
@@ -1146,11 +1196,11 @@ private fun EditMetadataPage(
 ) {
     when (LocalUiEngine.current) {
         UiEngine.SALT -> EditMetadataPageSalt(
-            title, uiState, fabBottomPadding, onBack, onSave, fields,
+            title, uiState, fabBottomPadding, onBack, onFileInfo, onSave, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
         UiEngine.MIUIX -> EditMetadataPageMiuix(
-            title, uiState, fabBottomPadding, onBack, onSave, fields,
+            title, uiState, fabBottomPadding, onBack, onFileInfo, onSave, fields,
             onCalculateReplayGain, onCancelReplayGain, searchFab, fab,
         )
     }

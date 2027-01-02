@@ -36,10 +36,10 @@ class ArtistLibraryViewModel(
                     compareBy<ArtistEntity> { it.sortKey }.thenBy { it.name }
                 )
                 ArtistSortBy.SONG_COUNT -> artists.sortedWith(
-                    compareByDescending<ArtistEntity> { it.songCount }.thenBy { it.sortKey }.thenBy { it.name }
+                    compareBy<ArtistEntity> { it.songCount }.thenBy { it.sortKey }.thenBy { it.name }
                 )
                 ArtistSortBy.ALBUM_COUNT -> artists.sortedWith(
-                    compareByDescending<ArtistEntity> { it.albumCount }.thenBy { it.sortKey }.thenBy { it.name }
+                    compareBy<ArtistEntity> { it.albumCount }.thenBy { it.sortKey }.thenBy { it.name }
                 )
             }
             val items = if (sort.order == SortOrder.ASC) sorted else sorted.asReversed()
@@ -57,10 +57,12 @@ class ArtistLibraryViewModel(
             emptyMap()
         )
 
-    fun onSortChange(sortInfo: ArtistSortInfo) {
-        viewModelScope.launch {
-            settingsRepository.saveArtistSortInfo(sortInfo)
-        }
+    fun onSortByChange(sortBy: ArtistSortBy) {
+        viewModelScope.launch { settingsRepository.saveArtistSortBy(sortBy) }
+    }
+
+    fun onSortOrderChange(order: SortOrder) {
+        viewModelScope.launch { settingsRepository.saveArtistSortOrder(order) }
     }
 
     fun refreshSongs(): Job {
